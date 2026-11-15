@@ -21,13 +21,13 @@
 </p>
 
 <p align="center">
-  <img src="./docs/images/writing.gif" width="100%" alt="Apple Pencil writing a physics note in Handwrite: a title, numbered notes, a force diagram and a velocity graph in several ink colours" />
+  <img src="./docs/images/obsidian-edit.gif" width="100%" alt="Obsidian on iPad: a Markdown lecture note with a handwritten page embedded in it. Tapping the page opens it, Apple Pencil adds a force diagram, and going back shows the note updated" />
 </p>
 
 Handwrite turns your iPad and Apple Pencil into a notebook inside your Obsidian
-vault. Write, sketch and annotate by hand, and keep your notes next to the rest
-of your Markdown. It has one goal: ink that keeps up with the pencil, the way it
-does in Apple Notes or GoodNotes.
+vault. Handwritten pages are notes like any other: they sit in your folders, open
+in tabs, and embed in your Markdown notes. It has one goal: ink that keeps up
+with the pencil, the way it does in Apple Notes or GoodNotes.
 
 ## Features
 
@@ -39,20 +39,20 @@ does in Apple Notes or GoodNotes.
 - **Light and dark mode.** Follows your Obsidian theme. The default ink switches between black and white to match.
 - **Pens, colours and an eraser.** Five colours, three line widths, a stroke eraser, and undo and redo.
 - **Page styles.** Plain, ruled, grid or dotted paper.
-- **Lives in your vault.** Each note is a small `.handwrite` file, so it syncs with Obsidian Sync, iCloud or Git like any other file.
-- **Embeds (experimental).** Put `![[note.handwrite]]` in a Markdown note to show a preview, and tap it to keep writing.
+- **Part of your vault.** Handwritten notes open in Obsidian tabs, live in your folders and show up in search and links. Each is a small `.handwrite` file, so it syncs with Obsidian Sync, iCloud or Git like any other file.
+- **Embed in Markdown.** Put `![[Lecture.handwrite]]` in any note to show the page inline. Tap it to keep writing; the preview updates when you come back.
 - **Private and offline.** No account, no network access, no telemetry and no runtime dependencies.
 
 ## See it in action
 
 <table>
   <tr>
+    <td width="50%"><img src="./docs/images/obsidian-new.gif" alt="Obsidian on iPad in dark mode: the command palette creates a new handwritten note, and Apple Pencil writes a short list and a sketch" /><p align="center"><b>New note from the command palette</b></p></td>
     <td width="50%"><img src="./docs/images/pressure.gif" alt="Lines getting thicker as the pencil presses harder" /><p align="center"><b>Pressure sensitive</b></p></td>
-    <td width="50%"><img src="./docs/images/erase.gif" alt="The eraser removing a drawing, then undo bringing it back" /><p align="center"><b>Eraser, undo and redo</b></p></td>
   </tr>
   <tr>
+    <td width="50%"><img src="./docs/images/erase.gif" alt="The eraser removing a drawing, then undo bringing it back" /><p align="center"><b>Eraser, undo and redo</b></p></td>
     <td width="50%"><img src="./docs/images/themes.gif" alt="A note switching between light and dark mode and between ruled, grid, dotted and plain paper" /><p align="center"><b>Light and dark, four paper styles</b></p></td>
-    <td width="50%"><img src="./docs/images/dark.png" alt="A handwritten physics note in dark mode on grid paper" /><p align="center"><b>Notes, diagrams and graphs</b></p></td>
   </tr>
 </table>
 

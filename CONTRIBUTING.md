@@ -28,7 +28,7 @@ npm run build
 | `npm run build` | Type-check, then build the plugin into `dist/handwrite/` and the test page scripts into `test/` |
 | `npm run dev` | Watch build. Rerun `npm run build` after changing `renderer.ts`, `model.ts` or `worker.ts`, because the worker code embedded in `main.js` is not rebuilt in watch mode |
 | `npm run deploy -- "/path/to/vault"` | Build, then copy the plugin into a vault (or set `OBSIDIAN_VAULT`) |
-| `npm run media` | Rebuild the README screenshots and GIFs in `docs/images/` (needs Google Chrome and ffmpeg) |
+| `npm run media` | Rebuild the README GIFs in `docs/images/`. Needs Google Chrome, Obsidian and ffmpeg. The Obsidian GIFs run a separate Obsidian instance with a throwaway vault and settings folder, so your own vaults are not touched |
 | `npm run serve` | Build, then serve the test pages over HTTPS on your network and print a link to open on the iPad |
 
 ## How the code is organised
@@ -114,7 +114,7 @@ There is no automated test suite. Use the pages in `test/`, served by
 | `test/harness.html` | The real engine without Obsidian, with switches and a live readout (page fps, samples/s, position steps). Flags: `?worker=0`, `?predict=0`, `?finger=1`, `?dark=1`, `?bg=grid` |
 | `test/wipe.html` | Six worker-painted boxes that must stay coloured |
 | `test/plugin-stub.html` | Loads the built `main.js` against a stand-in Obsidian API. Run `await runPluginTest()` in the console |
-| `test/demo.html` | Writes the sample notes used for the README screenshots and GIFs. `?auto=1&dark=1&bg=grid`, or `?scene=pressure&cursor=1` |
+| `test/demo.html` | Writes the sample notes used for the README GIFs (`test/demo-ink.js` simulates the pencil). `?auto=1&dark=1&bg=grid`, or `?scene=pressure&cursor=1` |
 
 Tips:
 

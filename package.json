@@ -8,7 +8,7 @@
     "dev": "node esbuild.config.mjs --watch",
     "deploy": "npm run build && node deploy.mjs",
     "serve": "npm run build && node serve.mjs",
-    "media": "npm run build && node scripts/record-gifs.mjs"
+    "media": "npm run build && node scripts/record-gifs.mjs && node scripts/record-obsidian.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",
