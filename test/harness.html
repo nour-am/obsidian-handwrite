@@ -1,0 +1,179 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Handwrite test page</title>
+<link rel="stylesheet" href="../styles.css">
+<style>
+  :root {
+    --text-normal: #222; --text-muted: #777;
+    --background-primary: #fff; --background-secondary: #f4f4f4;
+    --background-modifier-border: #ddd; --background-modifier-hover: #e4e4e4;
+  }
+  html.dark {
+    --text-normal: #ddd; --text-muted: #999;
+    --background-primary: #1e1e1e; --background-secondary: #2a2a2a;
+    --background-modifier-border: #3a3a3a; --background-modifier-hover: #3a3a3a;
+  }
+  html, body { margin: 0; height: 100%; overflow: hidden; font: 13px -apple-system, sans-serif; -webkit-user-select: none; user-select: none; }
+  #host { position: fixed; inset: 0 0 110px 0; }
+  #bar { position: fixed; left: 0; right: 0; bottom: 0; height: 110px; box-sizing: border-box; padding: 6px 10px;
+         background: #111; color: #9f9; font-family: ui-monospace, monospace; font-size: 11px; line-height: 16px; }
+  #bar .row { white-space: nowrap; overflow: hidden; }
+  #bar a { display: inline-block; margin-right: 6px; padding: 3px 9px; border-radius: 6px; background: #2a2a2a; color: #ccc;
+           text-decoration: none; font: 12px -apple-system, sans-serif; }
+  #bar a.on { background: #2f9e44; color: #fff; }
+  #bar label { display: inline-block; margin-right: 18px; color: #ccc; font: 12px -apple-system, sans-serif; }
+  #bar input[type=range] { width: 170px; vertical-align: middle; margin: 0 6px; }
+  #bar .row { margin-bottom: 3px; }
+  #fps { position: fixed; left: 0; right: 0; top: 60px; z-index: 5; display: none; padding: 10px 12px;
+         background: #000; color: #fff; font: 12px -apple-system, sans-serif; }
+  #fps canvas { display: block; width: 100%; height: 44px; margin: 4px 0 10px; background: #000; }
+  #fps p { margin: 0 0 8px; color: #aaa; }
+</style>
+</head>
+<body>
+<div id="host"></div>
+<div id="fps">
+  <p>Two bars moving at the same speed. Each shows a trail of separate images. If the lower trail is about twice as dense (images half as far apart), the worker path is presenting faster than the page can.</p>
+  <div>Page loop: <span id="fpsA">-</span> draws/s</div><canvas id="cvA"></canvas>
+  <div>Worker loop: <span id="fpsB">-</span> draws/s</div><canvas id="cvB"></canvas>
+</div>
+<div id="bar">
+  <div class="row" id="controls"></div>
+  <div class="row" id="feel">
+    <label>Smoothing <input type="range" id="smoothing" min="0" max="100"><span id="smoothingV"></span></label>
+    <label>Pressure <input type="range" id="pressure" min="0" max="100"><span id="pressureV"></span></label>
+  </div>
+  <div class="row" id="s1">draw something…</div>
+  <div class="row" id="s2"></div>
+</div>
+<script src="engine.js"></script>
+<script>
+  const q = new URLSearchParams(location.search);
+  const flag = (k, def) => (q.has(k) ? q.get(k) !== "0" : def);
+  const cfg = {
+    worker: flag("worker", true),
+    predict: flag("predict", true),
+    finger: flag("finger", false),
+    dark: flag("dark", false),
+  };
+  if (cfg.dark) document.documentElement.classList.add("dark");
+
+  const host = document.getElementById("host");
+  const KEY = "handwrite-harness";
+  const FEEL = "handwrite-feel";
+  const feel = Object.assign({ smoothing: 65, pressure: 50 }, JSON.parse(localStorage.getItem(FEEL) || "{}"));
+  const pad = new Handwrite.Pad(host, {
+    fingerDraws: cfg.finger,
+    prediction: cfg.predict,
+    background: q.get("bg") || "ruled",
+    workerUrl: cfg.worker ? "worker.js" : null,
+    smoothing: feel.smoothing / 100,
+    pressure: feel.pressure / 100,
+    onChange: () => localStorage.setItem(KEY, pad.data()),
+  });
+  pad.load(localStorage.getItem(KEY) || "");
+  window.pad = pad;
+  const mode = pad.engine.surface.mode;
+
+  // ---- pen feel: applies to the next stroke, no reload ----------------------
+  for (const k of ["smoothing", "pressure"]) {
+    const input = document.getElementById(k), out = document.getElementById(k + "V");
+    input.value = feel[k]; out.textContent = feel[k];
+    input.addEventListener("input", () => {
+      feel[k] = Number(input.value); out.textContent = feel[k];
+      localStorage.setItem(FEEL, JSON.stringify(feel));
+      pad.setOptions({ [k]: feel[k] / 100 });
+    });
+  }
+
+  // ---- controls: each one reloads the page with a flag flipped -------------
+  const controls = document.getElementById("controls");
+  function toggle(label, key) {
+    const a = controls.appendChild(document.createElement("a"));
+    a.textContent = label;
+    a.className = cfg[key] ? "on" : "";
+    const next = new URLSearchParams(q);
+    next.set(key, cfg[key] ? "0" : "1");
+    a.href = "?" + next;
+  }
+  toggle("Worker rendering", "worker");
+  toggle("Prediction", "predict");
+  toggle("Finger draws", "finger");
+  toggle("Dark", "dark");
+  function action(label, fn) {
+    const a = controls.appendChild(document.createElement("a"));
+    a.textContent = label; a.href = "#";
+    a.addEventListener("click", (e) => { e.preventDefault(); fn(a); });
+  }
+  action("Clear page", () => { localStorage.removeItem(KEY); pad.load(""); });
+  action("Canvas check", () => { location.href = "wipe.html"; });
+  action("Frame-rate check", (a) => {
+    const box = document.getElementById("fps");
+    const show = box.style.display !== "block";
+    box.style.display = show ? "block" : "none";
+    a.className = show ? "on" : "";
+    if (show) startFpsCheck();
+  });
+
+  // ---- live readout --------------------------------------------------------
+  const s1 = document.getElementById("s1"), s2 = document.getElementById("s2");
+  let events = 0, samples = 0, predicted = 0, frames = 0, type = "-", t0 = performance.now();
+  // How finely the device reports positions: 1 px, 0.5 px, or finer.
+  let grid = "-";
+  function precision(x) {
+    const g = Number.isInteger(x) ? "1 px" : Number.isInteger(x * 2) ? "0.5 px" : "sub-pixel";
+    if (grid === "-" || g === "sub-pixel" || (g === "0.5 px" && grid === "1 px")) grid = g;
+  }
+  host.addEventListener("pointermove", (e) => {
+    if (!e.buttons && e.pointerType !== "touch") return;
+    events++; type = e.pointerType;
+    samples += e.getCoalescedEvents ? Math.max(1, e.getCoalescedEvents().length) : 1;
+    precision(e.clientX); precision(e.clientY);
+    predicted += e.getPredictedEvents ? e.getPredictedEvents().length : 0;
+  }, true);
+  const has = (m) => (m in PointerEvent.prototype ? "yes" : "no");
+  s2.textContent = `rendering: ${mode} | coalesced API: ${has("getCoalescedEvents")} | predicted API: ${has("getPredictedEvents")} | secure: ${isSecureContext} | dpr ${devicePixelRatio}`;
+  (function tick() {
+    frames++;
+    const dt = performance.now() - t0;
+    if (dt >= 1000) {
+      const f = 1000 / dt;
+      s1.textContent = `page fps ${Math.round(frames * f)} | input: ${type} | events/s ${Math.round(events * f)} | samples/s ${Math.round(samples * f)} | predicted/event ${(predicted / (events || 1)).toFixed(1)} | position steps: ${grid}`;
+      events = samples = predicted = frames = 0; t0 = performance.now();
+    }
+    requestAnimationFrame(tick);
+  })();
+
+  // ---- frame-rate check ----------------------------------------------------
+  let fpsStarted = false;
+  function startFpsCheck() {
+    if (fpsStarted) return;
+    fpsStarted = true;
+    const speed = 1400, bar = 6, color = "#fff"; // device px per second
+    const size = (c) => { c.width = Math.round(c.clientWidth * devicePixelRatio); c.height = Math.round(c.clientHeight * devicePixelRatio); };
+    const a = document.getElementById("cvA"), b = document.getElementById("cvB");
+    size(a); size(b);
+    const ctx = a.getContext("2d");
+    ctx.fillStyle = color;
+    let n = 0, last = performance.now();
+    (function loop() {
+      ctx.clearRect(0, 0, a.width, a.height);
+      ctx.fillRect(((performance.timeOrigin + performance.now()) / 1000 * speed * devicePixelRatio) % a.width, 0, bar, a.height);
+      n++;
+      const now = performance.now();
+      if (now - last >= 1000) { document.getElementById("fpsA").textContent = Math.round(n * 1000 / (now - last)); n = 0; last = now; }
+      requestAnimationFrame(loop);
+    })();
+    if (!b.transferControlToOffscreen) { document.getElementById("fpsB").textContent = "not supported"; return; }
+    const off = b.transferControlToOffscreen();
+    const w = new Worker("fps-worker.js");
+    w.onmessage = (e) => { document.getElementById("fpsB").textContent = e.data; };
+    w.postMessage({ canvas: off, speed: speed * devicePixelRatio, bar, color }, [off]);
+  }
+</script>
+</body>
+</html>

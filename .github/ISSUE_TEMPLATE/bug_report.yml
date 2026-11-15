@@ -1,0 +1,43 @@
+name: Bug report
+description: Something doesn't work, looks wrong, or feels slow.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a handwritten note
+        2. ...
+  - type: input
+    id: device
+    attributes:
+      label: Device and OS
+      placeholder: iPad Pro 11" (M4), iPadOS 18.4
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Obsidian and Handwrite versions
+      placeholder: Obsidian 1.8.10, Handwrite 0.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: For lag or drawing problems, draw a stroke, run "Handwrite Show pencil input diagnostics" and paste the result.
+      render: text
+  - type: textarea
+    id: media
+    attributes:
+      label: Screenshots or screen recording
+      description: Drag files here if they help.

@@ -1,0 +1,60 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Plugin test with a stand-in Obsidian API</title>
+<link rel="stylesheet" href="../styles.css">
+<style>
+  :root { --text-normal: #222; --text-muted: #777; --background-primary: #fff; --background-secondary: #f4f4f4;
+          --background-modifier-border: #ddd; --background-modifier-hover: #e4e4e4; }
+  html, body { margin: 0; height: 100%; font: 13px -apple-system, sans-serif; }
+  #view { position: fixed; inset: 0 320px 0 0; }
+  #side { position: fixed; top: 0; right: 0; bottom: 0; width: 320px; overflow: auto; padding: 8px; box-sizing: border-box; border-left: 1px solid #ddd; }
+</style>
+<div id="view"></div>
+<div id="side"><div id="embed"></div><div id="settings"></div></div>
+<script>
+// The few DOM helpers Obsidian adds to elements.
+Object.assign(HTMLElement.prototype, {
+  empty() { this.replaceChildren(); },
+  addClass(c) { this.classList.add(c); },
+  createDiv(o) { return this.createEl("div", o); },
+  setCssStyles(st) { Object.assign(this.style, st); },
+  createEl(tag, o) { const e = this.appendChild(document.createElement(tag)); if (o && o.text) e.textContent = o.text; return e; },
+});
+const log = { notices: [], saves: 0, commands: [], views: {}, exts: [], embeds: {}, cleanups: [] };
+// Chainable stand-in for Setting and its controls. add*() hands the callback a
+// control, as Obsidian does; onChange() callbacks are stored, not called.
+const chain = (extra = {}) => new Proxy(extra, { get: (t, k) => (k in t ? t[k] : (...a) => { if (String(k).startsWith("add") && typeof a[0] === "function") a[0](chain()); return chain(extra); }) });
+const obsidian = {
+  Plugin: class { constructor(app) { this.app = app; } async loadData() { return null; } async saveData() {}
+    registerView(t, f) { log.views[t] = f; } registerExtensions(e, t) { log.exts.push([e, t]); }
+    addRibbonIcon() {} addCommand(c) { log.commands.push(c); } register(f) { log.cleanups.push(f); } registerEvent() {} addSettingTab(t) { log.tab = t; } },
+  TextFileView: class { constructor(leaf) { this.leaf = leaf; this.contentEl = document.getElementById("view"); this.data = ""; this.file = { basename: "Test" }; this.requestSave = () => { log.saves++; }; } },
+  Component: class { registerDomEvent(el, t, f) { el.addEventListener(t, f); } registerEvent() {} },
+  Notice: class { constructor(m) { log.notices.push(m); } },
+  PluginSettingTab: class { constructor(app) { this.app = app; this.containerEl = document.getElementById("settings"); } },
+  Setting: class { constructor(el) { this.el = el.createDiv(); return chain({ setName: (n) => { this.el.textContent = n; return chain(); } }); } },
+  MarkdownView: class {}, TFile: class {}, WorkspaceLeaf: class {}, App: class {},
+  normalizePath: (p) => p,
+  moment: () => ({ format: () => "2026-01-01 00.00.00" }),
+  setIcon: () => {}, // no icon set here, so the toolbar uses its built-in SVGs
+};
+const app = {
+  workspace: { on() { return {}; }, getLeavesOfType() { return []; }, getActiveViewOfType() { return null; }, getLeaf() { return { openFile() {} }; } },
+  vault: { on() { return {}; }, files: {}, async cachedRead(f) { return this.files[f.path]; } },
+  fileManager: { getNewFileParent() { return { path: "" }; } },
+  embedRegistry: { registerExtension(e, f) { log.embeds[e] = f; }, unregisterExtension() {} },
+};
+window.runPluginTest = async () => {
+  // Load the real main.js the way Obsidian does (CommonJS, "obsidian" provided by the host).
+  const src = await (await fetch("../dist/handwrite/main.js", { cache: "no-store" })).text();
+  const module = { exports: {} };
+  new Function("module", "exports", "require", src)(module, module.exports, (n) => { if (n === "obsidian") return obsidian; throw new Error("unexpected require " + n); });
+  const plugin = new module.exports.default(app);
+  await plugin.onload();
+  const view = log.views["handwrite-note"]({});
+  await view.onOpen();
+  view.setViewData("", true);
+  window.plugin = plugin; window.view = view; window.log = log; window.app = app;
+  return { workerUrl: !!plugin.workerUrl, mode: view.pad.engine.surface.mode, exts: log.exts, commands: log.commands.map((c) => c.id), embedRegistered: Object.keys(log.embeds) };
+};
+</script>

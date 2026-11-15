@@ -1,0 +1,64 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Canvas persistence check</title>
+<style>
+  body { margin: 0; font: 16px -apple-system, sans-serif; }
+  #next { position: fixed; right: 20px; top: 20px; z-index: 9; font-size: 22px; padding: 14px 22px; }
+  #label { position: fixed; left: 20px; top: 20px; z-index: 9; background: #ffd; padding: 8px 12px; max-width: 60%; }
+  #scroller { position: absolute; inset: 90px 0 0 0; overflow-y: scroll; }
+  #spacer { height: 700px; background: #eee; }
+  #tiles { position: absolute; left: 0; top: 0; width: 100%; height: 0; }
+  canvas { position: absolute; left: 20px; width: 300px; height: 90px; outline: 1px solid #999; }
+</style>
+<button id="next">Next</button>
+<div id="label">step 0: six worker-painted tiles (each press repaints all first, then does one thing)</div>
+<div id="scroller"><div id="spacer"></div><div id="tiles"></div></div>
+<script>
+const src = `
+  const tiles = new Map();
+  function paint(id) { const c = tiles.get(id), x = c.getContext('2d'); x.fillStyle = 'hsl(' + id * 50 + ' 80% 55%)'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#000'; x.font = '60px sans-serif'; x.fillText(id + ' v' + (c.v = (c.v || 0) + 1), 20, 120); }
+  onmessage = (e) => { if (e.data.canvas) tiles.set(e.data.id, e.data.canvas); paint(e.data.id); };
+`;
+const worker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+const $ = (id) => document.getElementById(id);
+const tiles = $("tiles"), scroller = $("scroller"), spacer = $("spacer");
+let n = 0;
+function addTile() {
+  const el = document.createElement("canvas");
+  el.width = 600; el.height = 180;
+  el.style.top = 10 + n * 100 + "px";
+  tiles.appendChild(el);
+  const off = el.transferControlToOffscreen();
+  worker.postMessage({ id: n, canvas: off }, [off]);
+  n++;
+}
+for (let i = 0; i < 6; i++) addTile();
+const steps = [
+  ["1: nothing (label text only)", () => {}],
+  ["2: body background colour", () => { document.body.style.background = "#fde"; }],
+  ["3: scroller.scrollTop = 40 (script scroll)", () => { scroller.scrollTop = 40; }],
+  ["4: spacer height 700 -> 1600 (sibling of tiles box)", () => { spacer.style.height = "1600px"; }],
+  ["5: move tile 1 only (style.left = 360px)", () => { tiles.children[1].style.left = "360px"; }],
+  ["6: move tile 2 only with transform", () => { tiles.children[2].style.transform = "translateX(340px)"; }],
+  ["7: append a 7th tile to tiles box", () => addTile()],
+  ["8: append a plain div to tiles box", () => { const d = document.createElement("div"); d.style.cssText = "position:absolute;left:720px;top:10px;width:80px;height:80px;background:#06c"; tiles.appendChild(d); }],
+  ["9: remove tile 5 from the DOM", () => { tiles.children[5].remove(); }],
+  ["10: append a div to BODY (outside scroller)", () => { const d = document.createElement("div"); d.style.cssText = "position:fixed;left:700px;top:20px;width:40px;height:40px;background:#c06"; document.body.appendChild(d); }],
+  ["done", () => {}],
+];
+// Default: just paint and leave the boxes alone, so a person can watch them.
+// ?step=N additionally performs one page change (used for automated runs).
+const stepNo = Number(new URLSearchParams(location.search).get("step") || 0);
+$("next").style.display = "none";
+setTimeout(() => { for (let i = 0; i < n; i++) worker.postMessage({ id: i }); }, 700);
+setTimeout(() => {
+  if (!stepNo) {
+    $("label").textContent = "All six boxes should stay coloured. Touch and drag around the screen, then wait 15 seconds. If any box goes blank, worker-drawn canvases are not reliable on this iPad.";
+    return;
+  }
+  const step = steps[stepNo - 1];
+  $("label").textContent = step[0];
+  step[1]();
+}, 1500);
+</script>

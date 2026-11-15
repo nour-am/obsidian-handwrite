@@ -1,0 +1,33 @@
+{
+  "name": "obsidian-handwrite",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && node esbuild.config.mjs",
+    "dev": "node esbuild.config.mjs --watch",
+    "deploy": "npm run build && node deploy.mjs",
+    "serve": "npm run build && node serve.mjs",
+    "media": "npm run build && node scripts/record-gifs.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "obsidian": "latest",
+    "typescript": "^5.6.0"
+  },
+  "description": "Apple Pencil handwriting for Obsidian on iPad",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/NoureldinAmer/obsidian-handwrite.git"
+  },
+  "author": "Noureldin Amer",
+  "keywords": [
+    "obsidian",
+    "obsidian-plugin",
+    "apple-pencil",
+    "ipad",
+    "handwriting",
+    "handwritten-notes"
+  ]
+}

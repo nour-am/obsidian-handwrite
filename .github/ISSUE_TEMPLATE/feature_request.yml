@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest an idea or an improvement.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: Please check the [roadmap](https://github.com/NoureldinAmer/obsidian-handwrite/issues?q=is%3Aissue+label%3Aroadmap) first. If your idea is there, add a 👍 to it instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the problem or the way you want to use Handwrite.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: How you imagine it working. Examples from other apps are welcome.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What do you do today instead?

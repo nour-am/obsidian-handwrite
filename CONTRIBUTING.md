@@ -1,0 +1,156 @@
+# Contributing to Handwrite
+
+Thanks for helping. Handwrite has one goal: pencil strokes that feel native on
+iPad. Smoothness and low lag come before every other feature, so please keep
+changes small, simple and free of new runtime dependencies.
+
+## Ways to help
+
+- **Report a bug.** Use the [bug report form](https://github.com/NoureldinAmer/obsidian-handwrite/issues/new/choose).
+  For anything about lag or feel, include the output of **Handwrite: Show pencil
+  input diagnostics** (draw a stroke first), your iPad model and iPadOS version.
+- **Suggest a feature.** Use the feature request form. Check the
+  [roadmap](https://github.com/NoureldinAmer/obsidian-handwrite/issues?q=is%3Aissue+label%3Aroadmap) first.
+- **Send a pull request.** For anything bigger than a small fix, open an issue
+  first so we can agree on the approach.
+
+## Setup
+
+You need Node.js 20 or later.
+
+```bash
+npm install
+npm run build
+```
+
+| Command | What it does |
+| --- | --- |
+| `npm run build` | Type-check, then build the plugin into `dist/handwrite/` and the test page scripts into `test/` |
+| `npm run dev` | Watch build. Rerun `npm run build` after changing `renderer.ts`, `model.ts` or `worker.ts`, because the worker code embedded in `main.js` is not rebuilt in watch mode |
+| `npm run deploy -- "/path/to/vault"` | Build, then copy the plugin into a vault (or set `OBSIDIAN_VAULT`) |
+| `npm run media` | Rebuild the README screenshots and GIFs in `docs/images/` (needs Google Chrome and ffmpeg) |
+| `npm run serve` | Build, then serve the test pages over HTTPS on your network and print a link to open on the iPad |
+
+## How the code is organised
+
+```
+pointer events ─► engine.ts ──(method calls)──► renderer.ts ─► canvas tiles + overlay
+                   │  owns strokes, undo,           runs in a worker (or on the page)
+                   │  smoothing, eraser
+                   └► surface.ts  DOM, scrolling, which tiles exist
+```
+
+| File | Role |
+| --- | --- |
+| `src/model.ts` | Stroke data, `drawSegments` (the one function that turns points into ink), hit testing, file format |
+| `src/stabilizer.ts` | Smoothing filter for raw pencil positions |
+| `src/engine.ts` | Pointer and touch input, pressure, eraser, undo and redo. Owns the strokes |
+| `src/surface.ts` | Scroll container, canvas tiles, sizes. Creates the renderer |
+| `src/renderer.ts` | All canvas drawing. No DOM access, so it runs in a worker unchanged |
+| `src/worker.ts` | Worker entry: forwards each message to the renderer |
+| `src/pad.ts` | Engine plus toolbar. No Obsidian imports; the test page uses it directly |
+| `src/main.ts` | The Obsidian plugin: file view, embeds, commands, settings |
+
+Keep Obsidian imports out of every file except `main.ts`, so the test page keeps working.
+
+Things that are easy to get wrong:
+
+- **Page units.** Stroke geometry is in page units. The page is always 1000
+  units wide and scaled to the view.
+- **Two copies of the strokes.** The engine's copy is the real one. The
+  renderer keeps a mirror, updated only through `load`, `insert`, `remove`,
+  `begin`, `points` and `end`. Anything that changes strokes must update both.
+- **Renderer calls are one-way.** In worker mode every renderer call becomes a
+  `postMessage`. Renderer methods return nothing and take only
+  structured-cloneable arguments.
+- **Live ink and repaints must match pixel for pixel.** Both go through
+  `drawSegments`. If they differ, the page visibly jumps when a tile repaints.
+- **The third number per point is a width factor**, fixed when the stroke is
+  drawn, so changing the pressure setting never changes saved notes.
+- **No `innerHTML`.** Obsidian's plugin review rejects it. Build elements with DOM calls.
+- **A damaged file opens read-only.** `deserialize` throws on purpose, and the
+  view refuses to save, so a corrupt note is never overwritten with an empty one.
+
+## Rules for the drawing path
+
+Anything that runs while the pencil is down must follow these, or latency gets worse:
+
+- Hand samples to the renderer inside the pointer event handler. Never defer to
+  `requestAnimationFrame` or a timer.
+- Use every coalesced sample.
+- Draw only the new segments. Never clear or repaint a tile in the middle of a stroke.
+- No layout reads (`getBoundingClientRect`, `scrollTop`, `clientWidth`) and no DOM changes.
+
+## Why the code looks the way it does (WebKit on iPad)
+
+These facts come from WebKit's source and from testing on devices. Please don't
+"simplify" code that exists because of them without testing on an iPad.
+
+1. **Pages present at about 60 fps, even on a 120 Hz iPad.** A web view can't change that.
+2. **A canvas owned by a worker bypasses that limit.** WebKit sends its frames
+   straight to the compositor. That's why rendering lives in a worker, and why
+   the renderer draws when a message arrives rather than on `requestAnimationFrame`.
+3. **Each worker frame copies the whole canvas**, so canvases that change during
+   a stroke are kept small (256 px tiles).
+4. **Worker canvases can go blank on iOS 18.0** (related to WebKit bug 272322).
+   `surface.ts` has two workarounds; `test/wipe.html` reproduces the bug.
+5. **Pencil positions arrive snapped to whole pixels.** `stabilizer.ts` and the
+   control-point spacing in the engine exist to turn that into smooth curves.
+6. **`getCoalescedEvents()` needs a secure context (HTTPS).** Both it and
+   `getPredictedEvents()` exist from iPadOS 18.2 and are feature-detected.
+7. **Pencil versus finger.** The scroller uses `touch-action: pan-y` so fingers
+   scroll natively. Pencil and palm touches are cancelled in `touchstart` and `touchmove`.
+
+If you change the smoothing filter, measure it again: more smoothing always
+costs accuracy on small letters and sharp corners.
+
+## Testing
+
+There is no automated test suite. Use the pages in `test/`, served by
+`npm run serve` (HTTPS, for an iPad) or any static server from the project root.
+
+| Page | Use |
+| --- | --- |
+| `test/harness.html` | The real engine without Obsidian, with switches and a live readout (page fps, samples/s, position steps). Flags: `?worker=0`, `?predict=0`, `?finger=1`, `?dark=1`, `?bg=grid` |
+| `test/wipe.html` | Six worker-painted boxes that must stay coloured |
+| `test/plugin-stub.html` | Loads the built `main.js` against a stand-in Obsidian API. Run `await runPluginTest()` in the console |
+| `test/demo.html` | Writes the sample notes used for the README screenshots and GIFs. `?auto=1&dark=1&bg=grid`, or `?scene=pressure&cursor=1` |
+
+Tips:
+
+- **Pixel comparisons need page mode** (`?worker=0`), because worker canvases
+  can't be read back. Dispatch synthetic `PointerEvent`s with `pointerType: "pen"`
+  on `.handwrite-scroller`, then compare canvas pixels before and after
+  `pad.load(pad.data())`, undo and redo. They must match exactly.
+- **Chrome changes antialiasing** after a few `getImageData` calls. Call it four
+  times before taking the first snapshot.
+- **Synthetic events share one timestamp**, so the stabilizer assumes 240 Hz.
+  Space simulated points accordingly.
+- **Only a real iPad with Apple Pencil can judge feel and 120 fps.** Say in your
+  pull request what you tested on.
+
+## File format
+
+```json
+{ "version": 2, "strokes": [ { "c": "#1971c2", "s": 2.6, "p": [x, y, width, ...] } ] }
+```
+
+The page is 1000 units wide. `x` and `y` are tenths of a unit. `width` is the
+line-width factor times 100 (100 is the stroke's nominal width `s`). An empty
+`c` means the theme's text colour. Version 1 files are converted when opened.
+
+## Pull requests
+
+- Keep each pull request to one change.
+- Run `npm run build` and make sure it passes.
+- Update `README.md` when behaviour changes.
+- Describe how you tested, and on which device.
+
+## Releasing (maintainers)
+
+1. Bump `version` in `manifest.json` and `package.json`, and add it to `versions.json`.
+2. Commit, then push a tag with exactly that version, with no `v` prefix (for example `0.2.0`).
+3. The release workflow builds the plugin and creates a draft release with
+   `main.js`, `manifest.json` and `styles.css`. Add notes and publish it.
+
+By contributing, you agree that your contributions are licensed under the MIT License.

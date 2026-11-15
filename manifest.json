@@ -1,0 +1,10 @@
+{
+  "id": "handwrite",
+  "name": "Handwrite",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "Write by hand with Apple Pencil on iPad. Low-latency ink at up to 120 fps, pressure sensitivity, palm rejection and light and dark themes.",
+  "author": "Noureldin Amer",
+  "authorUrl": "https://github.com/NoureldinAmer",
+  "isDesktopOnly": false
+}

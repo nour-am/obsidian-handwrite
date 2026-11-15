@@ -1,0 +1,23 @@
+# Dependencies and build output
+node_modules
+dist
+test/engine.js
+test/worker.js
+*.zip
+
+# Local HTTPS certificate for the test server
+.cert
+
+# OS / editor
+.DS_Store
+.vscode
+.idea
+
+# AI agent files (kept locally, not published)
+CLAUDE.md
+AGENTS.md
+.claude/
+.cursor/
+.cursorrules
+.windsurfrules
+.github/copilot-instructions.md
