@@ -3,6 +3,10 @@
 Handwrite is an open-source plugin for handwritten notes in Obsidian, built for
 iPad and Apple Pencil.
 
+The focus is the handwriting experience: smooth ink at up to 120 fps on
+supported iPads, with minimal pen lag. The aim is for writing to feel as
+immediate as Apple Notes, with your notes kept in Obsidian.
+
 Notes are saved as `.handwrite` files in your vault. You can organise them in
 folders, open them in tabs, and embed them in Markdown notes with
 `![[Lecture.handwrite]]`. They sync using whatever you already use for your vault.
@@ -22,8 +26,8 @@ The plugin works offline and doesn't use an account or collect telemetry.
 - Follow Obsidian's light or dark theme, including the default ink colour.
 - Embed a handwritten page in a Markdown note. Tap the preview to open it for editing.
 
-Drawing responsiveness is a focus of the project. The rendering approach and
-iPad-specific details are documented in [CONTRIBUTING.md](./CONTRIBUTING.md#why-the-code-looks-the-way-it-does-webkit-on-ipad).
+The rendering approach and iPad-specific details are documented in
+[CONTRIBUTING.md](./CONTRIBUTING.md#why-the-code-looks-the-way-it-does-webkit-on-ipad).
 
 ## Examples
 
