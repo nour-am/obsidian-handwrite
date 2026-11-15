@@ -4,7 +4,7 @@ labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
-      value: Please check the [roadmap](https://github.com/NoureldinAmer/obsidian-handwrite/issues?q=is%3Aissue+label%3Aroadmap) first. If your idea is there, add a 👍 to it instead.
+      value: Check the [roadmap](https://github.com/NoureldinAmer/obsidian-handwrite/issues?q=is%3Aissue+label%3Aroadmap) for related ideas. If there's already an issue, you're welcome to add how you'd use it there.
   - type: textarea
     id: problem
     attributes:

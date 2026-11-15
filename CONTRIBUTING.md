@@ -1,8 +1,11 @@
 # Contributing to Handwrite
 
-Thanks for helping. Handwrite has one goal: pencil strokes that feel native on
-iPad. Smoothness and low lag come before every other feature, so please keep
-changes small, simple and free of new runtime dependencies.
+Thanks for taking a look. Questions, bug reports, documentation fixes and code
+contributions are all welcome.
+
+The project focuses on handwriting in Obsidian on iPad, with particular care for
+drawing responsiveness. Please keep changes small, simple and free of new runtime
+dependencies.
 
 ## Ways to help
 
@@ -11,6 +14,8 @@ changes small, simple and free of new runtime dependencies.
   input diagnostics** (draw a stroke first), your iPad model and iPadOS version.
 - **Suggest a feature.** Use the feature request form. Check the
   [roadmap](https://github.com/NoureldinAmer/obsidian-handwrite/issues?q=is%3Aissue+label%3Aroadmap) first.
+- **Improve the docs.** Corrections, clearer instructions and notes from testing
+  on your device are useful too.
 - **Send a pull request.** For anything bigger than a small fix, open an issue
   first so we can agree on the approach.
 

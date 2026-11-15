@@ -1,49 +1,31 @@
-<p align="center">
-  <img src="./docs/images/icon.svg" width="80" height="80" alt="Handwrite logo" />
-</p>
+# Handwrite
 
-<h1 align="center">Handwrite</h1>
+Handwrite is an open-source plugin for handwritten notes in Obsidian, built for
+iPad and Apple Pencil.
 
-<p align="center">Apple Pencil handwriting for Obsidian that feels native on iPad.</p>
+Notes are saved as `.handwrite` files in your vault. You can organise them in
+folders, open them in tabs, and embed them in Markdown notes with
+`![[Lecture.handwrite]]`. They sync using whatever you already use for your vault.
 
-<p align="center">
-  <a href="#install"><strong>Install</strong></a> ·
-  <a href="#features">Features</a> ·
-  <a href="https://github.com/NoureldinAmer/obsidian-handwrite/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap">Roadmap</a> ·
-  <a href="https://github.com/NoureldinAmer/obsidian-handwrite/issues/new/choose">Report a bug</a> ·
-  <a href="./CONTRIBUTING.md">Contribute</a>
-</p>
-
-<p align="center">
-  <a href="https://github.com/NoureldinAmer/obsidian-handwrite/releases/latest"><img src="https://img.shields.io/github/v/release/NoureldinAmer/obsidian-handwrite?style=flat-square&label=release" alt="Latest release" /></a>
-  <a href="https://github.com/NoureldinAmer/obsidian-handwrite/releases"><img src="https://img.shields.io/github/downloads/NoureldinAmer/obsidian-handwrite/total?style=flat-square&label=downloads" alt="Downloads" /></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/github/license/NoureldinAmer/obsidian-handwrite?style=flat-square" alt="MIT license" /></a>
-</p>
+The plugin works offline and doesn't use an account or collect telemetry.
 
 <p align="center">
   <img src="./docs/images/obsidian-edit.gif" width="100%" alt="Obsidian on iPad: a Markdown lecture note with a handwritten page embedded in it. Tapping the page opens it, Apple Pencil adds a force diagram, and going back shows the note updated" />
 </p>
 
-Handwrite turns your iPad and Apple Pencil into a notebook inside your Obsidian
-vault. Handwritten pages are notes like any other: they sit in your folders, open
-in tabs, and embed in your Markdown notes. It has one goal: ink that keeps up
-with the pencil, the way it does in Apple Notes or GoodNotes.
+## What it does
 
-## Features
+- Write with Apple Pencil and scroll with a finger, with palm rejection.
+- Adjust pressure sensitivity and smoothing to suit your handwriting.
+- Choose from five pen colours and three line widths. Erase whole strokes, undo and redo.
+- Use plain, ruled, grid or dotted paper.
+- Follow Obsidian's light or dark theme, including the default ink colour.
+- Embed a handwritten page in a Markdown note. Tap the preview to open it for editing.
 
-- **Up to 120 fps ink.** Web pages on iPad are normally held to 60 frames per second. Handwrite draws in a background worker, which isn't held to that limit, so ink can keep up with ProMotion displays.
-- **Low latency.** Ink is drawn the moment the pencil moves, and stroke prediction hides the screen's own lag at the tip.
-- **Pressure sensitive.** Press harder for a thicker line. You can tune it, or turn it off for an even line.
-- **Smooth handwriting.** A stabilizer evens out the jitter in pencil input, so curves and small letters come out clean.
-- **Palm rejection.** The pencil writes, your finger scrolls with native momentum, and a resting palm is ignored.
-- **Light and dark mode.** Follows your Obsidian theme. The default ink switches between black and white to match.
-- **Pens, colours and an eraser.** Five colours, three line widths, a stroke eraser, and undo and redo.
-- **Page styles.** Plain, ruled, grid or dotted paper.
-- **Part of your vault.** Handwritten notes open in Obsidian tabs, live in your folders and show up in search and links. Each is a small `.handwrite` file, so it syncs with Obsidian Sync, iCloud or Git like any other file.
-- **Embed in Markdown.** Put `![[Lecture.handwrite]]` in any note to show the page inline. Tap it to keep writing; the preview updates when you come back.
-- **Private and offline.** No account, no network access, no telemetry and no runtime dependencies.
+Drawing responsiveness is a focus of the project. The rendering approach and
+iPad-specific details are documented in [CONTRIBUTING.md](./CONTRIBUTING.md#why-the-code-looks-the-way-it-does-webkit-on-ipad).
 
-## See it in action
+## Examples
 
 <table>
   <tr>
@@ -86,16 +68,17 @@ with the pencil, the way it does in Apple Notes or GoodNotes.
 | Page background | Plain, ruled, grid or dots |
 | Smoothing | Evens out pencil jitter. Higher is smoother, lower keeps sharper corners |
 | Pressure sensitivity | How much pressing harder thickens the line. 0 gives an even line |
-| Draw in a background worker | Allows ink above 60 fps. Turn it off if ink ever disappears |
-| Stroke prediction | Draws slightly ahead of the pencil to hide display lag |
+| Draw in a background worker | Can improve drawing responsiveness on iPad. Turn it off if ink disappears; applies to notes opened afterwards |
+| Stroke prediction | Draws slightly ahead of the pencil to reduce visible lag. Turn it off if stroke ends look wobbly |
 | Draw with finger | Lets a finger draw too. Two fingers scroll |
 
 Handwrite is built for iPad with Apple Pencil. It also loads on desktop and on
 phones, where you can view notes and draw with a mouse, or with a finger once
 **Draw with finger** is on.
 
-**Something feels slow?** Draw a stroke, then run **Handwrite: Show pencil input
-diagnostics** and paste the result into a [bug report](https://github.com/NoureldinAmer/obsidian-handwrite/issues/new/choose).
+If drawing feels slow or behaves unexpectedly, draw a stroke, then run
+**Handwrite: Show pencil input diagnostics**. Include the result and your device
+details in a [bug report](https://github.com/NoureldinAmer/obsidian-handwrite/issues/new/choose).
 
 ## Roadmap
 
@@ -107,16 +90,17 @@ Planned work is tracked in [issues labelled `roadmap`](https://github.com/Nourel
 - Straightening crooked lines of handwriting
 - Pixel eraser
 
-Have an idea? [Request a feature](https://github.com/NoureldinAmer/obsidian-handwrite/issues/new/choose).
+You can suggest other ideas through a [feature request](https://github.com/NoureldinAmer/obsidian-handwrite/issues/new/choose).
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](./CONTRIBUTING.md)
-covers the setup, how the code is organised, and how to test drawing changes
-without Obsidian.
+Questions, bug reports, ideas, documentation fixes and pull requests are welcome.
+You don't need to write code to contribute: describing a problem or sharing how
+it behaves on your device is useful too.
 
-If Handwrite is useful to you, a star on GitHub helps other people find it.
+[CONTRIBUTING.md](./CONTRIBUTING.md) covers setup, how the code is organised, and
+how to test drawing changes without Obsidian.
 
 ## License
 
-[MIT](./LICENSE)
+[MIT](./LICENSE). You're welcome to use, change and share the code under that license.
