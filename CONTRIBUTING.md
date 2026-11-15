@@ -16,7 +16,7 @@ changes small, simple and free of new runtime dependencies.
 
 ## Setup
 
-You need Node.js 20 or later.
+You need Node.js 22 or later.
 
 ```bash
 npm install

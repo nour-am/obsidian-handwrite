@@ -12,7 +12,7 @@
   },
   "devDependencies": {
     "esbuild": "^0.25.0",
-    "obsidian": "latest",
+    "obsidian": "^1.14.4",
     "typescript": "^5.6.0"
   },
   "description": "Apple Pencil handwriting for Obsidian on iPad",
