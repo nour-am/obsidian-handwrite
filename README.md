@@ -52,11 +52,11 @@ The rendering approach and iPad-specific details are documented in
 **With BRAT** (beta builds)
 
 1. Install the [BRAT](https://github.com/TfTHacker/obsidian42-brat) plugin.
-2. Run **BRAT: Add a beta plugin** and enter `NoureldinAmer/obsidian-handwrite`.
+2. Run **BRAT: Add a beta plugin** and enter `nour-am/obsidian-handwrite`.
 
 **By hand**
 
-1. Download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/NoureldinAmer/obsidian-handwrite/releases/latest).
+1. Download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/nour-am/obsidian-handwrite/releases/latest).
 2. Put them in `<your vault>/.obsidian/plugins/handwrite/`.
 3. Reload Obsidian and enable **Handwrite** under **Settings → Community plugins**.
 
@@ -82,11 +82,11 @@ phones, where you can view notes and draw with a mouse, or with a finger once
 
 If drawing feels slow or behaves unexpectedly, draw a stroke, then run
 **Handwrite: Show pencil input diagnostics**. Include the result and your device
-details in a [bug report](https://github.com/NoureldinAmer/obsidian-handwrite/issues/new/choose).
+details in a [bug report](https://github.com/nour-am/obsidian-handwrite/issues/new/choose).
 
 ## Roadmap
 
-Planned work is tracked in [issues labelled `roadmap`](https://github.com/NoureldinAmer/obsidian-handwrite/issues?q=is%3Aissue+label%3Aroadmap):
+Planned work is tracked in [issues labelled `roadmap`](https://github.com/nour-am/obsidian-handwrite/issues?q=is%3Aissue+label%3Aroadmap):
 
 - Deeper Markdown integration: edit handwriting inside a note, export to Markdown
 - Page templates
@@ -94,7 +94,7 @@ Planned work is tracked in [issues labelled `roadmap`](https://github.com/Nourel
 - Straightening crooked lines of handwriting
 - Pixel eraser
 
-You can suggest other ideas through a [feature request](https://github.com/NoureldinAmer/obsidian-handwrite/issues/new/choose).
+You can suggest other ideas through a [feature request](https://github.com/nour-am/obsidian-handwrite/issues/new/choose).
 
 ## Contributing
 

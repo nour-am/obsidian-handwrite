@@ -1,10 +1,10 @@
 {
   "id": "handwrite",
   "name": "Handwrite",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minAppVersion": "1.5.0",
   "description": "Handwritten notes in your vault, built for iPad and Apple Pencil.",
   "author": "Noureldin Amer",
-  "authorUrl": "https://github.com/NoureldinAmer",
+  "authorUrl": "https://github.com/nour-am",
   "isDesktopOnly": false
 }

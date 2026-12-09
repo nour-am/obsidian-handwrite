@@ -9,11 +9,11 @@ dependencies.
 
 ## Ways to help
 
-- **Report a bug.** Use the [bug report form](https://github.com/NoureldinAmer/obsidian-handwrite/issues/new/choose).
+- **Report a bug.** Use the [bug report form](https://github.com/nour-am/obsidian-handwrite/issues/new/choose).
   For anything about lag or feel, include the output of **Handwrite: Show pencil
   input diagnostics** (draw a stroke first), your iPad model and iPadOS version.
 - **Suggest a feature.** Use the feature request form. Check the
-  [roadmap](https://github.com/NoureldinAmer/obsidian-handwrite/issues?q=is%3Aissue+label%3Aroadmap) first.
+  [roadmap](https://github.com/nour-am/obsidian-handwrite/issues?q=is%3Aissue+label%3Aroadmap) first.
 - **Improve the docs.** Corrections, clearer instructions and notes from testing
   on your device are useful too.
 - **Send a pull request.** For anything bigger than a small fix, open an issue
@@ -155,7 +155,11 @@ line-width factor times 100 (100 is the stroke's nominal width `s`). An empty
 
 1. Bump `version` in `manifest.json` and `package.json`, and add it to `versions.json`.
 2. Commit, then push a tag with exactly that version, with no `v` prefix (for example `0.2.0`).
-3. The release workflow builds the plugin and creates a draft release with
-   `main.js`, `manifest.json` and `styles.css`. Add notes and publish it.
+3. The release workflow builds the plugin, attests the three files (build
+   provenance, which the community directory's review checks) and creates a
+   draft release with `main.js`, `manifest.json` and `styles.css`. Add notes
+   and publish it.
+4. On [community.obsidian.md](https://community.obsidian.md), select the plugin
+   and check for new releases so the directory reviews and picks up the version.
 
 By contributing, you agree that your contributions are licensed under the MIT License.
