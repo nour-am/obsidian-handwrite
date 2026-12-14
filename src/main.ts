@@ -1,8 +1,12 @@
-import { App, Component, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, TFile, TextFileView, WorkspaceLeaf, moment, normalizePath, setIcon } from "obsidian";
-import { PAGE_W, deserialize, drawSegments } from "./model";
-import { Background, IconName, Pad } from "./pad";
+import { App, Component, MarkdownView, Menu, Notice, Plugin, PluginSettingTab, Setting, TFile, TextFileView, WorkspaceLeaf, moment, normalizePath, setIcon } from "obsidian";
+import { PAGE_W, Stroke, deserialize, drawStroke } from "./model";
+import { renderImages } from "./export";
+import { BACKGROUNDS, Background, IconName, Pad, PadOptions } from "./pad";
 
-const OBSIDIAN_ICONS: Record<IconName, string> = { pen: "pen-line", eraser: "eraser", undo: "undo-2", redo: "redo-2" };
+const OBSIDIAN_ICONS: Record<IconName, string> = {
+  pen: "pen-line", ball: "pen", brush: "brush", pencil: "pencil", marker: "highlighter",
+  eraser: "eraser", lasso: "lasso", undo: "undo-2", redo: "redo-2", paper: "file-text",
+};
 
 /** Compiled source of src/worker.ts, embedded at build time (see esbuild.config.mjs). */
 declare const __WORKER_SOURCE__: string;
@@ -14,13 +18,17 @@ interface Settings {
   fingerDraws: boolean;
   prediction: boolean;
   background: Background;
+  /** Canvas for notes that have not chosen their own. */
+  canvas: "page" | "infinite";
   /** 0..1, see EngineOptions. */
   smoothing: number;
   pressure: number;
   /** Draw in a worker, which is not held to the page's ~60 fps limit on iPad. */
   worker: boolean;
+  /** What tapping an embedded note's preview does. */
+  embedTap: "edit" | "open";
 }
-const DEFAULTS: Settings = { fingerDraws: false, prediction: true, background: "ruled", smoothing: 0.65, pressure: 0.5, worker: true };
+const DEFAULTS: Settings = { fingerDraws: false, prediction: true, background: "ruled", canvas: "page", smoothing: 0.65, pressure: 0.5, worker: true, embedTap: "edit" };
 
 /** Resolves true if a worker started from `url` can draw on a canvas. Never rejects. */
 function probeWorker(url: string): Promise<boolean> {
@@ -57,12 +65,7 @@ class HandwriteView extends TextFileView {
   async onOpen(): Promise<void> {
     this.contentEl.empty();
     this.contentEl.addClass("handwrite-view-content");
-    this.pad = new Pad(this.contentEl.createDiv(), {
-      ...this.plugin.settings,
-      workerUrl: this.plugin.settings.worker ? this.plugin.workerUrl : null,
-      setIcon: (el, name) => setIcon(el, OBSIDIAN_ICONS[name]),
-      onChange: () => { if (this.unreadable === null) this.requestSave(); },
-    });
+    this.pad = new Pad(this.contentEl.createDiv(), this.plugin.padOptions(() => { if (this.unreadable === null) this.requestSave(); }));
   }
 
   async onClose(): Promise<void> {
@@ -112,52 +115,161 @@ interface EmbedRegistry {
   unregisterExtension?(ext: string): void;
 }
 
-/** Static preview shown where a markdown note embeds ![[something.handwrite]]. Tap to open. */
+/** Where a markdown note embeds ![[something.handwrite]]: a static preview, or a live pad while editing. */
 class HandwriteEmbed extends Component {
-  constructor(private app: App, private el: HTMLElement, private file: TFile) { super(); }
+  private pad: Pad | null = null;
+  private saveTimer = 0;
+  /** Ink changed since the last write. */
+  private dirty = false;
+  /** What we last wrote, so our own saves are not mistaken for outside changes. */
+  private written: string | null = null;
+
+  constructor(private plugin: HandwritePlugin, private el: HTMLElement, private file: TFile) { super(); }
+
+  /** Ink written here that has not reached the file yet, if this embed is editing `file`. */
+  unsaved(file: TFile): string | null { return this.pad && this.dirty && file === this.file ? this.pad.data() : null; }
+
+  private get app(): App { return this.plugin.app; }
 
   onload(): void {
     this.el.addClass("handwrite-embed");
     this.registerDomEvent(this.el, "click", (e) => {
+      if (this.pad) return;
       e.preventDefault();
       e.stopPropagation();
-      void this.app.workspace.getLeaf(false).openFile(this.file);
+      if (this.plugin.settings.embedTap === "open") void this.open();
+      else void this.edit();
     });
-    this.registerEvent(this.app.vault.on("modify", (f) => { if (f === this.file) void this.loadFile(); }));
+    this.registerEvent(this.app.vault.on("modify", (f) => { if (f === this.file) void this.onModify(); }));
+    this.plugin.embeds.add(this);
   }
 
-  async loadFile(): Promise<void> {
-    let strokes;
-    try { strokes = deserialize(await this.app.vault.cachedRead(this.file)); } catch { return; }
+  onunload(): void {
+    this.plugin.embeds.delete(this);
+    this.close();
+  }
+
+  private async onModify(): Promise<void> {
+    if (!this.pad) { void this.loadFile(); return; }
+    const text = await this.app.vault.read(this.file);
+    // Our own save, or someone else's change made while we have unsaved ink (ours wins).
+    if (text === this.written || this.dirty || !this.pad) return;
+    try { this.pad.load(text); } catch { /* damaged from elsewhere: keep our copy, it is saved on the next change */ }
+  }
+
+  async loadFile(text?: string): Promise<void> {
+    let strokes: Stroke[];
+    try { strokes = deserialize(text ?? await this.app.vault.cachedRead(this.file)).strokes; } catch { return; }
+    if (this.pad) return; // editing started while the file was being read
     this.el.empty();
-    let minY = Infinity, maxY = -Infinity;
-    for (const s of strokes) { minY = Math.min(minY, s.minY); maxY = Math.max(maxY, s.maxY); }
+    this.el.removeClass("is-editing");
+    let minY = Infinity, maxY = -Infinity, minX = 0, maxX = PAGE_W;
+    for (const s of strokes) {
+      minY = Math.min(minY, s.minY); maxY = Math.max(maxY, s.maxY);
+      minX = Math.min(minX, s.minX); maxX = Math.max(maxX, s.maxX);
+    }
     if (!strokes.length) { minY = 0; maxY = 60; }
-    const pad = 12;
+    // At least the page width; wider for an infinite note's ink beyond it.
+    const pad = 12, w = maxX - minX, h = maxY - minY + pad * 2;
     const width = this.el.clientWidth || 600;
     const dpr = window.devicePixelRatio || 1;
-    const height = ((maxY - minY + pad * 2) * width) / PAGE_W;
-    // Stay under canvas size limits for very long notes.
-    const k = Math.min((width * dpr) / PAGE_W, 8192 / (maxY - minY + pad * 2));
+    // Stay under canvas size limits for very long or wide notes.
+    const k = Math.min((width * dpr) / w, 8192 / h, 8192 / w);
     const canvas = this.el.createEl("canvas");
-    canvas.width = Math.round(PAGE_W * k);
-    canvas.height = Math.round((maxY - minY + pad * 2) * k);
-    canvas.setCssStyles({ aspectRatio: `${width} / ${height}` });
+    canvas.width = Math.round(w * k);
+    canvas.height = Math.round(h * k);
+    canvas.setCssStyles({ aspectRatio: `${w} / ${h}` });
     const ctx = canvas.getContext("2d")!;
     const ink = getComputedStyle(canvas).color;
-    ctx.setTransform(k, 0, 0, k, 0, -(minY - pad) * k);
+    ctx.setTransform(k, 0, 0, k, -minX * k, -(minY - pad) * k);
     ctx.lineCap = ctx.lineJoin = "round";
-    for (const s of strokes) {
-      ctx.strokeStyle = ctx.fillStyle = s.color || ink;
-      drawSegments(ctx, s, 1, s.pts.length / 3 + 1);
-    }
+    for (const s of strokes) drawStroke(ctx, s, ink);
   }
+
+  /** Swap the preview for a live pad, the same one a note's own tab uses. */
+  private async edit(): Promise<void> {
+    const text = await this.app.vault.read(this.file);
+    let doc;
+    try { doc = deserialize(text); } catch {
+      new Notice("Handwrite: this file is damaged, so it cannot be edited here.");
+      return;
+    }
+    if (this.pad || !this.el.isConnected) return;
+    this.el.empty();
+    this.el.addClass("is-editing");
+    const bar = this.el.createDiv({ cls: "handwrite-embed-bar" });
+    const button = (label: string, icon: string, run: () => void): void => {
+      const b = bar.createEl("button", { cls: "handwrite-embed-btn", attr: { "aria-label": label } });
+      setIcon(b.createSpan(), icon);
+      b.createSpan({ text: label });
+      b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); run(); });
+    };
+    button("Open", "external-link", () => void this.open());
+    button("Done", "check", () => void this.done());
+
+    // Room for the ink plus space to keep writing; the pad scrolls inside itself.
+    const width = this.el.clientWidth || 600;
+    let bottom = 0;
+    for (const s of doc.strokes) bottom = Math.max(bottom, s.maxY);
+    const height = Math.max(320, Math.min(window.innerHeight * 0.7, ((bottom + 300) * width) / PAGE_W));
+    const host = this.el.createDiv({ cls: "handwrite-embed-pad" });
+    host.setCssStyles({ height: `${Math.round(height)}px` });
+    // Keep the editor from placing its cursor, selecting text or swiping the sidebar.
+    // Bubble phase on the pad's box: the pad's own handlers deeper down run first.
+    for (const t of ["pointerdown", "pointermove", "pointerup", "mousedown", "mouseup", "click", "dblclick", "touchstart", "touchmove", "touchend"]) {
+      host.addEventListener(t, (e) => e.stopPropagation());
+    }
+    this.pad = new Pad(host, this.plugin.padOptions(() => this.changed()));
+    this.pad.load(text);
+    this.written = text;
+  }
+
+  private changed(): void {
+    this.dirty = true;
+    window.clearTimeout(this.saveTimer);
+    this.saveTimer = window.setTimeout(() => void this.save(), 800);
+  }
+
+  /** Write unsaved ink now. Only ever reached for a file that parsed. */
+  private async save(): Promise<void> {
+    window.clearTimeout(this.saveTimer);
+    if (!this.dirty || !this.pad) return;
+    this.dirty = false;
+    const data = this.pad.data();
+    this.written = data;
+    await this.app.vault.modify(this.file, data);
+  }
+
+  /** Save and tear the pad down (unload, Done). Returns the ink it held. */
+  private close(): string | null {
+    if (!this.pad) return null;
+    void this.save();
+    const data = this.pad.data();
+    this.pad.destroy();
+    this.pad = null;
+    return data;
+  }
+
+  private async done(): Promise<void> {
+    await this.save();
+    void this.loadFile(this.close() ?? undefined);
+  }
+
+  private async open(): Promise<void> {
+    await this.save();
+    await this.app.workspace.getLeaf(false).openFile(this.file);
+  }
+
+  applySettings(): void { this.pad?.setOptions(this.plugin.settings); }
+  refreshTheme(): void { if (this.pad) this.pad.refreshTheme(); else void this.loadFile(); }
 }
 
 export default class HandwritePlugin extends Plugin {
   settings: Settings = { ...DEFAULTS };
   /** Blob URL of the render worker, or null if workers cannot draw here. */
   workerUrl: string | null = null;
+  /** Embeds currently shown, so theme and setting changes reach them. */
+  embeds = new Set<HandwriteEmbed>();
 
   async onload(): Promise<void> {
     this.settings = { ...DEFAULTS, ...((await this.loadData()) as Partial<Settings> | null) };
@@ -193,11 +305,29 @@ export default class HandwritePlugin extends Plugin {
     // Embeds: not part of the public API, so guard it. Without it, links still open the note.
     const registry = (this.app as unknown as { embedRegistry?: EmbedRegistry }).embedRegistry;
     if (registry?.registerExtension) {
-      registry.registerExtension(EXT, (ctx: { containerEl: HTMLElement }, file: TFile) => new HandwriteEmbed(this.app, ctx.containerEl, file));
+      registry.registerExtension(EXT, (ctx: { containerEl: HTMLElement }, file: TFile) => new HandwriteEmbed(this, ctx.containerEl, file));
       this.register(() => registry.unregisterExtension?.(EXT));
     }
 
-    this.registerEvent(this.app.workspace.on("css-change", () => this.eachView((v) => v.refreshTheme())));
+    this.addCommand({
+      id: "export-markdown",
+      name: "Export to Markdown",
+      checkCallback: (checking) => {
+        const file = this.app.workspace.getActiveViewOfType(HandwriteView)?.file;
+        if (!file) return false;
+        if (!checking) void this.exportMarkdown(file);
+        return true;
+      },
+    });
+    this.registerEvent(this.app.workspace.on("file-menu", (menu: Menu, file) => {
+      if (!(file instanceof TFile) || file.extension !== EXT) return;
+      menu.addItem((item) => item.setTitle("Export to Markdown").setIcon("file-output").onClick(() => void this.exportMarkdown(file)));
+    }));
+
+    this.registerEvent(this.app.workspace.on("css-change", () => {
+      this.eachView((v) => v.refreshTheme());
+      for (const e of this.embeds) e.refreshTheme();
+    }));
     this.addSettingTab(new HandwriteSettings(this.app, this));
   }
 
@@ -220,7 +350,73 @@ export default class HandwritePlugin extends Plugin {
   async saveSettings(): Promise<void> {
     await this.saveData(this.settings);
     this.eachView((v) => v.applySettings());
+    for (const e of this.embeds) e.applySettings();
   }
+
+  /**
+   * What is on screen for `file`, if it is open. Saves are delayed (about two
+   * seconds in a tab, under one in an embed), so the file itself can be missing
+   * the last few strokes.
+   */
+  private liveText(file: TFile): string | null {
+    for (const e of this.embeds) {
+      const text = e.unsaved(file);
+      if (text !== null) return text;
+    }
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
+      if (leaf.view instanceof HandwriteView && leaf.view.file === file) return leaf.view.getViewData();
+    }
+    return null;
+  }
+
+  /**
+   * Make a handwritten note readable anywhere Markdown is: its ink as PNG
+   * images (no handwriting recognition) in a Markdown file beside the note.
+   */
+  async exportMarkdown(file: TFile): Promise<void> {
+    let strokes: Stroke[];
+    try { strokes = deserialize(this.liveText(file) ?? await this.app.vault.read(file)).strokes; } catch {
+      new Notice("Handwrite: this file is damaged and cannot be exported.");
+      return;
+    }
+    if (!strokes.length) { new Notice("Handwrite: this note is empty, nothing to export."); return; }
+
+    // The current theme's colours, so the images match what the note looks like.
+    const probe = document.body.createDiv();
+    probe.setCssStyles({ color: "var(--text-normal)", backgroundColor: "var(--background-primary)", display: "none" });
+    const { color: ink, backgroundColor: paper } = getComputedStyle(probe);
+    probe.remove();
+
+    const parent = file.parent?.path ?? "/";
+    const folder = parent === "/" ? "" : parent + "/";
+    let mdPath = normalizePath(`${folder}${file.basename}.md`);
+    for (let i = 1; this.app.vault.getAbstractFileByPath(mdPath); i++) mdPath = normalizePath(`${folder}${file.basename} ${i}.md`);
+
+    const lines: string[] = [];
+    const images = renderImages(strokes, ink, paper);
+    for (let i = 0; i < images.length; i++) {
+      const blob = await new Promise<Blob | null>((res) => images[i].toBlob(res, "image/png"));
+      if (!blob) { new Notice("Handwrite: could not create an image."); return; }
+      const name = images.length > 1 ? `${file.basename} ${i + 1}.png` : `${file.basename}.png`;
+      const path = await this.app.fileManager.getAvailablePathForAttachment(name, mdPath);
+      const img = await this.app.vault.createBinary(path, await blob.arrayBuffer());
+      lines.push("!" + this.app.fileManager.generateMarkdownLink(img, mdPath));
+    }
+    lines.push("", "Exported from " + this.app.fileManager.generateMarkdownLink(file, mdPath) + ".", "");
+    const md = await this.app.vault.create(mdPath, lines.join("\n"));
+    await this.app.workspace.getLeaf(false).openFile(md);
+  }
+
+  /** Options for every pad, in a note's tab or inline in an embed. */
+  padOptions(onChange: () => void): PadOptions {
+    return {
+      ...this.settings,
+      workerUrl: this.settings.worker ? this.workerUrl : null,
+      setIcon: (el, name) => setIcon(el, OBSIDIAN_ICONS[name]),
+      onChange,
+    };
+  }
+
 }
 
 class HandwriteSettings extends PluginSettingTab {
@@ -231,11 +427,19 @@ class HandwriteSettings extends PluginSettingTab {
     const s = this.plugin.settings;
     containerEl.empty();
     new Setting(containerEl)
-      .setName("Page background")
+      .setName("Default paper")
+      .setDesc("What a new note starts with. Any note can be given its own paper from the toolbar.")
       .addDropdown((d) => d
-        .addOptions({ plain: "Plain", ruled: "Ruled", grid: "Grid", dots: "Dots" })
+        .addOptions(BACKGROUNDS)
         .setValue(s.background)
         .onChange(async (v) => { s.background = v as Background; await this.plugin.saveSettings(); }));
+    new Setting(containerEl)
+      .setName("Default canvas")
+      .setDesc("A page grows downward; an infinite canvas grows in every direction as you write. Any note can choose its own from the toolbar.")
+      .addDropdown((d) => d
+        .addOptions({ page: "Page", infinite: "Infinite" })
+        .setValue(s.canvas)
+        .onChange(async (v) => { s.canvas = v === "infinite" ? "infinite" : "page"; await this.plugin.saveSettings(); }));
     new Setting(containerEl)
       .setName("Smoothing")
       .setDesc("Evens out the pixel-sized steps in pencil positions. Higher is smoother but rounds sharp corners more.")
@@ -258,5 +462,12 @@ class HandwriteSettings extends PluginSettingTab {
       .setName("Draw with finger")
       .setDesc("Off: only the pencil draws and one finger scrolls. On: a finger draws too, and two fingers scroll.")
       .addToggle((t) => t.setValue(s.fingerDraws).onChange(async (v) => { s.fingerDraws = v; await this.plugin.saveSettings(); }));
+    new Setting(containerEl)
+      .setName("Tap an embedded note to")
+      .setDesc("What tapping a handwritten note shown inside a Markdown note does.")
+      .addDropdown((d) => d
+        .addOptions({ edit: "Edit it in place", open: "Open it" })
+        .setValue(s.embedTap)
+        .onChange(async (v) => { s.embedTap = v === "open" ? "open" : "edit"; await this.plugin.saveSettings(); }));
   }
 }

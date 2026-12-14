@@ -49,12 +49,15 @@ pointer events ─► engine.ts ──(method calls)──► renderer.ts ─►
 | --- | --- |
 | `src/model.ts` | Stroke data, `drawSegments` (the one function that turns points into ink), hit testing, file format |
 | `src/stabilizer.ts` | Smoothing filter for raw pencil positions |
-| `src/engine.ts` | Pointer and touch input, pressure, eraser, undo and redo. Owns the strokes |
-| `src/surface.ts` | Scroll container, canvas tiles, sizes. Creates the renderer |
+| `src/engine.ts` | Pointer and touch input, pressure, tools, eraser, lasso, undo and redo. Owns the strokes |
+| `src/lasso.ts` | Lasso geometry: which strokes a loop catches, moved and recoloured copies |
+| `src/pinch.ts` | Two-finger pinch to zoom |
+| `src/surface.ts` | Scroll container, zoom, page or infinite canvas, canvas tiles. Creates the renderer |
 | `src/renderer.ts` | All canvas drawing. No DOM access, so it runs in a worker unchanged |
 | `src/worker.ts` | Worker entry: forwards each message to the renderer |
-| `src/pad.ts` | Engine plus toolbar. No Obsidian imports; the test page uses it directly |
-| `src/main.ts` | The Obsidian plugin: file view, embeds, commands, settings |
+| `src/pad.ts` | Engine plus toolbar, menus and zoom control. No Obsidian imports; the test page uses it directly |
+| `src/export.ts` | Renders a note's ink to PNG-ready canvases for "Export to Markdown" |
+| `src/main.ts` | The Obsidian plugin: file view, embeds (preview and in-place editing), export, commands, settings |
 
 Keep Obsidian imports out of every file except `main.ts`, so the test page keeps working.
 
@@ -70,6 +73,19 @@ Things that are easy to get wrong:
   structured-cloneable arguments.
 - **Live ink and repaints must match pixel for pixel.** Both go through
   `drawSegments`. If they differ, the page visibly jumps when a tile repaints.
+- **Pencil and highlighter strokes are drawn whole.** They are translucent, so
+  drawing them a segment at a time would show dark beads where segments
+  overlap. While live, the whole stroke is redrawn as one path (`drawFlat`) on
+  the overlay on every event, and goes onto the tiles when the pencil lifts.
+- **Zoom and tiles.** Zoom (0.5 to 4) changes the scale only; geometry stays in
+  page units. Tiles form a grid of rows and columns, and no column is wider
+  than the viewport, so a tile that changes during a stroke stays small at any zoom.
+- **The canvas origin.** On an infinite canvas, ink can sit at negative page
+  coordinates, so page (0, 0) is not the corner of the scroll area. `surface.ts`
+  moves the origin in half-view steps and shifts the tile box and the scroll
+  position together, so nothing moves on screen and no tile is repainted.
+- **Pinch lives in `pinch.ts`.** While the fingers move, the page is only
+  scaled with CSS; the real zoom, which repaints tiles, happens once when they lift.
 - **The third number per point is a width factor**, fixed when the stroke is
   drawn, so changing the pressure setting never changes saved notes.
 - **No `innerHTML`.** Obsidian's plugin review rejects it. Build elements with DOM calls.
@@ -103,8 +119,8 @@ These facts come from WebKit's source and from testing on devices. Please don't
    control-point spacing in the engine exist to turn that into smooth curves.
 6. **`getCoalescedEvents()` needs a secure context (HTTPS).** Both it and
    `getPredictedEvents()` exist from iPadOS 18.2 and are feature-detected.
-7. **Pencil versus finger.** The scroller uses `touch-action: pan-y` so fingers
-   scroll natively. Pencil and palm touches are cancelled in `touchstart` and `touchmove`.
+7. **Pencil versus finger.** The scroller uses `touch-action: pan-x pan-y` so fingers
+   scroll natively in both directions. Pencil and palm touches are cancelled in `touchstart` and `touchmove`.
 
 If you change the smoothing filter, measure it again: more smoothing always
 costs accuracy on small letters and sharp corners.
@@ -116,10 +132,10 @@ There is no automated test suite. Use the pages in `test/`, served by
 
 | Page | Use |
 | --- | --- |
-| `test/harness.html` | The real engine without Obsidian, with switches and a live readout (page fps, samples/s, position steps). Flags: `?worker=0`, `?predict=0`, `?finger=1`, `?dark=1`, `?bg=grid` |
+| `test/harness.html` | The real engine without Obsidian, with switches and a live readout (page fps, samples/s, position steps). Flags: `?worker=0`, `?predict=0`, `?finger=1`, `?dark=1`, `?bg=grid` (any paper name) |
 | `test/wipe.html` | Six worker-painted boxes that must stay coloured |
 | `test/plugin-stub.html` | Loads the built `main.js` against a stand-in Obsidian API. Run `await runPluginTest()` in the console |
-| `test/demo.html` | Writes the sample notes used for the README GIFs (`test/demo-ink.js` simulates the pencil). `?auto=1&dark=1&bg=grid`, or `?scene=pressure&cursor=1` |
+| `test/demo.html` | Writes the sample notes used for the README GIFs (`test/demo-ink.js` simulates the pencil). `?auto=1&dark=1&bg=grid`, or `?scene=pressure&cursor=1` (scenes: `pressure`, `erase`, `themes`, `pens`, `lasso`, `canvas`). `node scripts/record-gifs.mjs pens lasso` records only the GIFs named |
 
 Tips:
 
@@ -137,12 +153,26 @@ Tips:
 ## File format
 
 ```json
-{ "version": 2, "strokes": [ { "c": "#1971c2", "s": 2.6, "p": [x, y, width, ...] } ] }
+{ "version": 3, "bg": "grid", "canvas": "infinite",
+  "strokes": [ { "c": "#1971c2", "s": 2.6, "p": [x, y, width, ...] },
+               { "c": "#ffd43b", "s": 15.6, "t": "marker", "p": [...] } ] }
 ```
 
-The page is 1000 units wide. `x` and `y` are tenths of a unit. `width` is the
-line-width factor times 100 (100 is the stroke's nominal width `s`). An empty
-`c` means the theme's text colour. Version 1 files are converted when opened.
+The page is 1000 units wide. `x` and `y` are tenths of a unit (negative on an
+infinite canvas left of or above the page). `width` is the line-width factor
+times 100 (100 is the stroke's nominal width `s`). An empty `c` means the
+theme's text colour.
+
+Optional fields, left out when not needed:
+
+- `bg`: the note's own paper (`plain`, `ruled`, `narrow`, `margin`, `grid`, `dots`).
+  Without it the note follows the **Default paper** setting.
+- `canvas`: `page` or `infinite`. Without it the note follows **Default canvas**.
+- `t`: the stroke's kind, `pencil` or `marker` (highlighter), both translucent
+  and even in width. Without it the stroke is ordinary ink (fountain pen,
+  ballpoint and brush differ only in their width factors).
+
+Version 1 and 2 files still open; version 1 is converted when opened.
 
 ## Pull requests
 

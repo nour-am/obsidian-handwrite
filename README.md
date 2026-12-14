@@ -8,23 +8,30 @@ supported iPads, with minimal pen lag. The aim is for writing to feel as
 immediate as Apple Notes, with your notes kept in Obsidian.
 
 Notes are saved as `.handwrite` files in your vault. You can organise them in
-folders, open them in tabs, and embed them in Markdown notes with
-`![[Lecture.handwrite]]`. They sync using whatever you already use for your vault.
+folders, open them in tabs, embed them in Markdown notes with
+`![[Lecture.handwrite]]` and write in them right there. They sync using whatever
+you already use for your vault.
 
 The plugin works offline and doesn't use an account or collect telemetry.
 
 <p align="center">
-  <img src="./docs/images/obsidian-edit.gif" width="100%" alt="Obsidian on iPad: a Markdown lecture note with a handwritten page embedded in it. Tapping the page opens it, Apple Pencil adds a force diagram, and going back shows the note updated" />
+  <img src="./docs/images/obsidian-edit.gif" width="100%" alt="Obsidian on iPad: a Markdown lecture note with a handwritten page embedded in it. Tapping the page turns it into a drawing pad right inside the note, with Open and Done buttons above it. Apple Pencil adds a force diagram, and tapping Done shows the updated page in the note" />
 </p>
 
 ## What it does
 
 - Write with Apple Pencil and scroll with a finger, with palm rejection.
 - Adjust pressure sensitivity and smoothing to suit your handwriting.
-- Choose from five pen colours and three line widths. Erase whole strokes, undo and redo.
-- Use plain, ruled, grid or dotted paper.
+- Write with a fountain pen, ballpoint, brush, pencil or highlighter, in six
+  colours and three widths. Each tool remembers its own colour and width.
+- Erase whole strokes in three eraser sizes, or only highlighter. Undo and redo.
+- Select strokes with the lasso to move, recolour, duplicate or delete them.
+- Zoom from 50% to 400% with a two-finger pinch.
+- Choose plain, ruled, narrow ruled, ruled with margin, grid or dotted paper,
+  and a page that grows downward or an infinite canvas that grows in every direction.
 - Follow Obsidian's light or dark theme, including the default ink colour.
-- Embed a handwritten page in a Markdown note. Tap the preview to open it for editing.
+- Embed a handwritten note in a Markdown note and write in it in place.
+- Export a note to Markdown as images. The handwriting is not converted to text.
 
 The rendering approach and iPad-specific details are documented in
 [CONTRIBUTING.md](./CONTRIBUTING.md#why-the-code-looks-the-way-it-does-webkit-on-ipad).
@@ -38,7 +45,15 @@ The rendering approach and iPad-specific details are documented in
   </tr>
   <tr>
     <td width="50%"><img src="./docs/images/erase.gif" alt="The eraser removing a drawing, then undo bringing it back" /><p align="center"><b>Eraser, undo and redo</b></p></td>
-    <td width="50%"><img src="./docs/images/themes.gif" alt="A note switching between light and dark mode and between ruled, grid, dotted and plain paper" /><p align="center"><b>Light and dark, four paper styles</b></p></td>
+    <td width="50%"><img src="./docs/images/themes.gif" alt="A note switching between light and dark mode and between ruled, narrow ruled, ruled with margin, grid, dotted and plain paper" /><p align="center"><b>Light and dark, six paper styles</b></p></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="./docs/images/pens.gif" alt="A line written with each drawing tool in turn, picked from the pen button's menu: pen, ballpoint, brush and pencil, then a yellow highlighter stroke over the word bold" /><p align="center"><b>Four pens and a highlighter</b></p></td>
+    <td width="50%"><img src="./docs/images/lasso.gif" alt="A sketch of a boat is circled with the lasso, dragged to the right, then turned blue and then red by tapping colours" /><p align="center"><b>Lasso to move and recolour</b></p></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="./docs/images/canvas.gif" alt="A grid page is switched to an infinite canvas from the paper menu. After writing Project ideas, the view zooms out to 50% and arrows with words are drawn out in every direction, including above and left of the first page. Tapping the zoom percentage goes back to 100%" /><p align="center"><b>Infinite canvas and zoom</b></p></td>
+    <td width="50%"></td>
   </tr>
 </table>
 
@@ -64,17 +79,33 @@ The rendering approach and iPad-specific details are documented in
 
 - **New note:** tap the pencil icon in the ribbon, or run **Handwrite: New handwritten note**.
 - **Inside a Markdown note:** run **Handwrite: Insert new handwritten note here**.
-- **Write** with Apple Pencil. **Scroll** with one finger.
-- **Toolbar:** pen, eraser, colours, widths, undo and redo.
+- **Write** with Apple Pencil. **Scroll** with one finger. **Zoom** with two
+  fingers, with Ctrl or Cmd and the mouse wheel on desktop, or with the zoom
+  control in the corner (tap the percentage to go back to 100%). Zoom is not saved in the note.
+- **Toolbar:** drawing tool, eraser, lasso, colours, widths, undo and redo, and
+  paper. Tap a tool that is already selected to see its options: the pen
+  button lists the five drawing tools, the eraser its sizes and "Erase
+  highlighter only", and the lasso, with strokes selected, Duplicate and
+  Delete. With strokes selected, drag them to move them or tap a colour to recolour them.
+- **Paper menu:** gives the open note its own paper, and switches it between
+  **Page** and **Infinite canvas**. Both are saved in the note.
+- **Embedded notes:** tap one inside a Markdown note to write in it there.
+  **Done** goes back to the preview, **Open** opens the note in its own tab.
+- **Export:** run **Handwrite: Export to Markdown**, or choose **Export to
+  Markdown** from a note's file menu. This saves the ink as PNG images (in your
+  attachment folder) and a Markdown file beside the note that shows them and
+  links back to it. Handwriting is not recognised as text.
 
 | Setting | What it does |
 | --- | --- |
-| Page background | Plain, ruled, grid or dots |
+| Default paper | What a new note starts with. Any note can be given its own paper from the toolbar |
+| Default canvas | A page grows downward; an infinite canvas grows in every direction. Any note can choose its own from the toolbar |
 | Smoothing | Evens out pencil jitter. Higher is smoother, lower keeps sharper corners |
 | Pressure sensitivity | How much pressing harder thickens the line. 0 gives an even line |
 | Draw in a background worker | Can improve drawing responsiveness on iPad. Turn it off if ink disappears; applies to notes opened afterwards |
 | Stroke prediction | Draws slightly ahead of the pencil to reduce visible lag. Turn it off if stroke ends look wobbly |
 | Draw with finger | Lets a finger draw too. Two fingers scroll |
+| Tap an embedded note to | Edit it in place (the default), or open it in its own tab |
 
 Handwrite is built for iPad with Apple Pencil. It also loads on desktop and on
 phones, where you can view notes and draw with a mouse, or with a finger once
@@ -88,9 +119,6 @@ details in a [bug report](https://github.com/nour-am/obsidian-handwrite/issues/n
 
 Planned work is tracked in [issues labelled `roadmap`](https://github.com/nour-am/obsidian-handwrite/issues?q=is%3Aissue+label%3Aroadmap):
 
-- Deeper Markdown integration: edit handwriting inside a note, export to Markdown
-- Page templates
-- More pens, pencils and erasers
 - Straightening crooked lines of handwriting
 - Pixel eraser
 

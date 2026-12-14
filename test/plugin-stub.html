@@ -18,7 +18,10 @@ Object.assign(HTMLElement.prototype, {
   addClass(c) { this.classList.add(c); },
   createDiv(o) { return this.createEl("div", o); },
   setCssStyles(st) { Object.assign(this.style, st); },
-  createEl(tag, o) { const e = this.appendChild(document.createElement(tag)); if (o && o.text) e.textContent = o.text; return e; },
+  removeClass(c) { this.classList.remove(c); },
+  createSpan(o) { return this.createEl("span", o); },
+  createEl(tag, o) { const e = this.appendChild(document.createElement(tag)); if (o && o.text) e.textContent = o.text;
+    if (o && o.cls) e.className = o.cls; if (o && o.attr) for (const k in o.attr) e.setAttribute(k, o.attr[k]); return e; },
 });
 const log = { notices: [], saves: 0, commands: [], views: {}, exts: [], embeds: {}, cleanups: [] };
 // Chainable stand-in for Setting and its controls. add*() hands the callback a
@@ -28,20 +31,30 @@ const obsidian = {
   Plugin: class { constructor(app) { this.app = app; } async loadData() { return null; } async saveData() {}
     registerView(t, f) { log.views[t] = f; } registerExtensions(e, t) { log.exts.push([e, t]); }
     addRibbonIcon() {} addCommand(c) { log.commands.push(c); } register(f) { log.cleanups.push(f); } registerEvent() {} addSettingTab(t) { log.tab = t; } },
+  // Menu stand-in for "file-menu": records the items' titles and click handlers.
+  Menu: class { constructor() { this.items = []; } addItem(f) { const it = {}; f(chain({ setTitle: (t) => { it.title = t; return chain({ setIcon: () => chain({ onClick: (c) => { it.click = c; } }) }); } })); this.items.push(it); } },
   TextFileView: class { constructor(leaf) { this.leaf = leaf; this.contentEl = document.getElementById("view"); this.data = ""; this.file = { basename: "Test" }; this.requestSave = () => { log.saves++; }; } },
-  Component: class { registerDomEvent(el, t, f) { el.addEventListener(t, f); } registerEvent() {} },
+  Component: class { registerDomEvent(el, t, f) { el.addEventListener(t, f); } registerEvent() {} register() {}
+    load() { this.onload?.(); } unload() { this.onunload?.(); } },
   Notice: class { constructor(m) { log.notices.push(m); } },
   PluginSettingTab: class { constructor(app) { this.app = app; this.containerEl = document.getElementById("settings"); } },
   Setting: class { constructor(el) { this.el = el.createDiv(); return chain({ setName: (n) => { this.el.textContent = n; return chain(); } }); } },
-  MarkdownView: class {}, TFile: class {}, WorkspaceLeaf: class {}, App: class {},
+  MarkdownView: class {}, TFile: class { constructor(path) { this.path = path; this.name = path.split("/").pop(); this.basename = this.name.replace(/\.[^.]*$/, ""); this.extension = path.split(".").pop(); this.parent = { path: "/" }; } }, WorkspaceLeaf: class {}, App: class {},
   normalizePath: (p) => p,
   moment: () => ({ format: () => "2026-01-01 00.00.00" }),
   setIcon: () => {}, // no icon set here, so the toolbar uses its built-in SVGs
 };
 const app = {
-  workspace: { on() { return {}; }, getLeavesOfType() { return []; }, getActiveViewOfType() { return null; }, getLeaf() { return { openFile() {} }; } },
-  vault: { on() { return {}; }, files: {}, async cachedRead(f) { return this.files[f.path]; } },
-  fileManager: { getNewFileParent() { return { path: "" }; } },
+  workspace: { handlers: {}, on(e, f) { (this.handlers[e] ||= []).push(f); return {}; }, getLeavesOfType() { return []; }, getActiveViewOfType() { return null; },
+    getLeaf() { return { openFile(f) { log.opened = f.path; } }; } },
+  // Files: path -> text (or ArrayBuffer for binaries). "modify" handlers fire like Obsidian's.
+  vault: { handlers: [], files: {}, writes: 0, on(e, f) { if (e === "modify") this.handlers.push(f); return {}; },
+    async cachedRead(f) { return this.files[f.path]; }, async read(f) { return this.files[f.path]; },
+    async modify(f, d) { this.files[f.path] = d; this.writes++; for (const h of this.handlers) h(f); },
+    async create(p, d) { this.files[p] = d; return new obsidian.TFile(p); }, async createBinary(p, d) { this.files[p] = d; return new obsidian.TFile(p); },
+    getAbstractFileByPath(p) { return p in this.files ? new obsidian.TFile(p) : null; } },
+  fileManager: { getNewFileParent() { return { path: "" }; }, async getAvailablePathForAttachment(n) { return "attachments/" + n; },
+    generateMarkdownLink(f) { return `[[${f.path}]]`; } },
   embedRegistry: { registerExtension(e, f) { log.embeds[e] = f; }, unregisterExtension() {} },
 };
 window.runPluginTest = async () => {

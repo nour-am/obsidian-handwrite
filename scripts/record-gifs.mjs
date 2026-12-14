@@ -15,11 +15,19 @@ const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/M
 const OUT = "docs/images";
 const FPS = 20, W = 1180, H = 820, GIF_W = 960, PORT = 9333;
 
-const GIFS = [
+// `budget` (pencil samples per frame) replaces `seconds` for scenes that queue
+// more strokes while playing, so queueSize() at the start is not the total.
+const ALL = [
   { name: "pressure", query: "scene=pressure&cursor=1", seconds: 7, endHold: 0 },
   { name: "erase", query: "scene=erase&cursor=1", seconds: 5, endHold: 0 },
   { name: "themes", query: "scene=themes", seconds: 1, endHold: 0 },
+  { name: "pens", query: "scene=pens&cursor=1", seconds: 8, endHold: 0 },
+  { name: "lasso", query: "scene=lasso&cursor=1", seconds: 6, endHold: 0 },
+  { name: "canvas", query: "scene=canvas&cursor=1&bg=grid", budget: 60, endHold: 0 },
 ];
+// Names on the command line record only those GIFs: node scripts/record-gifs.mjs pens lasso
+const only = process.argv.slice(2);
+const GIFS = only.length ? ALL.filter((g) => only.includes(g.name)) : ALL;
 
 // Static server for the test page and the stylesheet only.
 const ROOT = resolve(".");
@@ -36,6 +44,7 @@ const base = `http://127.0.0.1:${server.address().port}/test/demo.html`;
 const profile = mkdtempSync(join(tmpdir(), "handwrite-chrome-"));
 const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
   "--hide-scrollbars", "--no-first-run", `--window-size=${W},${H}`, "about:blank"], { stdio: "ignore" });
+process.on("exit", () => chrome.kill()); // also when a scene throws
 const { send, once, evaluate, capture, close } = await connect(PORT);
 
 await send("Page.enable");
@@ -49,7 +58,7 @@ async function open(query, scale) {
 mkdirSync(OUT, { recursive: true });
 for (const g of GIFS) {
   await open(g.query, 1);
-  const budget = Math.max(1, Math.ceil((await evaluate("queueSize()")) / (g.seconds * FPS)));
+  const budget = g.budget ?? Math.max(1, Math.ceil((await evaluate("queueSize()")) / (g.seconds * FPS)));
   const dir = mkdtempSync(join(tmpdir(), `handwrite-${g.name}-`));
   let n = 0;
   const frame = async () => writeFileSync(join(dir, `${String(n++).padStart(5, "0")}.png`), await capture());

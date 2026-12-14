@@ -18,7 +18,8 @@
     --background-modifier-border: #3a3a3a; --background-modifier-hover: #3a3a3a;
   }
   html, body { margin: 0; height: 100%; overflow: hidden; font: 13px -apple-system, sans-serif; -webkit-user-select: none; user-select: none; }
-  #host { position: fixed; inset: 0 0 110px 0; }
+  /* Explicit height: the pad sets height: 100% on its host, which would run it under the panel below. */
+  #host { position: fixed; left: 0; top: 0; width: 100%; height: calc(100% - 110px); }
   #bar { position: fixed; left: 0; right: 0; bottom: 0; height: 110px; box-sizing: border-box; padding: 6px 10px;
          background: #111; color: #9f9; font-family: ui-monospace, monospace; font-size: 11px; line-height: 16px; }
   #bar .row { white-space: nowrap; overflow: hidden; }
