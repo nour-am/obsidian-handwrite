@@ -66,6 +66,10 @@ async function prepare() {
     window.attachView = () => { const v = app.workspace.getMostRecentLeaf().view;
       const c = v.contentEl; attachInk({ engine: v.pad.engine, scroller: c.querySelector(".handwrite-scroller"), root: c, tip: document.getElementById("demo-tip") });
       setup(); return true; };
+    // The pad an embed shows while it is edited in place.
+    window.attachEmbed = () => { const em = [...app.plugins.plugins.handwrite.embeds].find((x) => x.pad);
+      const c = em.el; attachInk({ engine: em.pad.engine, scroller: c.querySelector(".handwrite-scroller"), root: c, tip: document.getElementById("demo-tip") });
+      setup(); return true; };
   })()`);
 }
 
@@ -137,14 +141,14 @@ try {
     choose(INK, 2.6);
     flush(); await app.workspace.getMostRecentLeaf().view.save(); })()`);
 
-  // GIF 1: open a Markdown note, tap the handwritten page, add a diagram, go back.
+  // GIF 1: open a Markdown note, tap the handwritten page, add a diagram right there, tap Done.
   await open("Physics/Week 3 - Forces.md");
   await sleep(1200);
   start("obsidian-edit");
   await rec(1800);
   await tap(".handwrite-embed");
   await rec(1200);
-  await evaluate(`(() => { attachView();
+  await evaluate(`(() => { attachEmbed();
     line(curve((t) => [160 + 62 * Math.cos(t), L(7) - 8 + 21 * Math.sin(t)], -0.4, 2 * Math.PI + 0.15), ORANGE, 2.6, 1.2);
     line([[600, L(9)], [940, L(9)], [940, L(3) + 10], [600, L(9)]], INK, 2.6, 0.6);
     const ang = Math.atan2(L(9) - L(3) - 10, 340), cx = 775, cy = L(9) - (775 - 600) * Math.tan(ang);
@@ -160,8 +164,7 @@ try {
     choose(INK, 2.6); })()`);
   await draw(7);
   await rec(800);
-  await evaluate("app.workspace.getMostRecentLeaf().view.save()");
-  await tap('.workspace-leaf.mod-active .view-header-nav-buttons button:first-child, .view-header-nav-buttons button');
+  await tap('.handwrite-embed-btn[aria-label="Done"]');
   await rec(1500);
   finish(2.5);
 

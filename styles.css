@@ -19,23 +19,37 @@
 .handwrite-scroller {
   position: absolute;
   inset: 0;
-  overflow-x: hidden;
+  overflow-x: auto; /* only when zoomed in past the view's width */
   overflow-y: scroll;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
-  touch-action: pan-y;
+  touch-action: pan-x pan-y;
   cursor: crosshair;
 }
 
 .handwrite-content { position: relative; width: 100%; --handwrite-rule: var(--background-modifier-border); }
-.handwrite-tiles { position: absolute; left: 0; top: 0; width: 100%; height: 0; }
-.handwrite-tile { position: absolute; left: 0; width: 100%; display: block; pointer-events: none; }
+.handwrite-tiles { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+/* Each tile's left and width are set inline: the page is a grid of tiles when zoomed. */
+.handwrite-tile { position: absolute; display: block; pointer-events: none; }
 .handwrite-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 
 /* Page backgrounds are plain CSS, so they cost nothing to scroll. */
 .handwrite-bg-ruled .handwrite-content {
   background-image: linear-gradient(to bottom, transparent calc(100% - 1px), var(--handwrite-rule) calc(100% - 1px));
   background-size: 100% calc(var(--handwrite-unit) * 36);
+}
+.handwrite-bg-narrow .handwrite-content {
+  background-image: linear-gradient(to bottom, transparent calc(100% - 1px), var(--handwrite-rule) calc(100% - 1px));
+  background-size: 100% calc(var(--handwrite-unit) * 26);
+}
+/* Ruled, with a margin line down the left like a legal pad. */
+.handwrite-bg-margin .handwrite-content {
+  --handwrite-margin-x: calc(var(--handwrite-unit) * 110);
+  background-image:
+    linear-gradient(to right, transparent var(--handwrite-margin-x), var(--handwrite-margin, #e0313166) var(--handwrite-margin-x), var(--handwrite-margin, #e0313166) calc(var(--handwrite-margin-x) + 1px), transparent calc(var(--handwrite-margin-x) + 1px)),
+    linear-gradient(to bottom, transparent calc(100% - 1px), var(--handwrite-rule) calc(100% - 1px));
+  background-size: 100% 100%, 100% calc(var(--handwrite-unit) * 36);
+  background-repeat: no-repeat, repeat;
 }
 .handwrite-bg-grid .handwrite-content {
   background-image:
@@ -63,7 +77,14 @@
   border: 1px solid var(--background-modifier-border);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
   touch-action: manipulation;
+  /* In a narrow pane the toolbar scrolls sideways instead of spilling out. */
+  max-width: calc(100% - 16px);
+  box-sizing: border-box;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.handwrite-toolbar::-webkit-scrollbar { display: none; }
+.handwrite-toolbar > * { flex-shrink: 0; }
 
 /* "button" in the selector matters: Obsidian's ".is-tablet button:not(.clickable-icon)"
    adds 20px side padding on iPad, which squeezed the icons to nothing. This selector
@@ -90,6 +111,87 @@
 .handwrite-btn.is-on .handwrite-swatch { box-shadow: 0 0 0 2px var(--background-secondary), 0 0 0 4px var(--text-muted); }
 .handwrite-dot { border-radius: 50%; background: currentColor; }
 
+/* Menus that open under the toolbar (paper, tool options). */
+.handwrite-menu {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+  touch-action: manipulation;
+}
+/* Same reason for "button" in the selector as the toolbar buttons above. */
+.handwrite-menu button.handwrite-item {
+  all: unset;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border-radius: 8px;
+  color: var(--text-normal);
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.handwrite-menu .handwrite-item.is-on { background: var(--background-modifier-hover); font-weight: 600; }
+.handwrite-menu-sep { height: 1px; margin: 4px 0; background: var(--background-modifier-border); }
+
+/* Zoom controls, bottom right, apart from the toolbar. */
+.handwrite-zoom {
+  position: absolute;
+  right: 18px;
+  bottom: 14px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  padding: 2px 4px;
+  border-radius: 999px;
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+  touch-action: manipulation;
+}
+/* "button" in the selector for the same iPad padding reason as the toolbar. */
+.handwrite-zoom button.handwrite-zoom-btn {
+  all: unset;
+  box-sizing: border-box;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.handwrite-zoom button.handwrite-zoom-pct { min-width: 52px; font-size: 13px; }
+.handwrite-zoom button.handwrite-zoom-btn:disabled { opacity: 0.3; cursor: default; }
+
 /* Read-only preview where a pencil note is embedded in a markdown note. */
 .handwrite-embed { position: relative; cursor: pointer; }
 .handwrite-embed canvas { display: block; width: 100%; color: var(--text-normal); }
+
+/* An embed being edited in place: a small bar above a live pad. */
+.handwrite-embed.is-editing { cursor: default; }
+.handwrite-embed-bar { display: flex; justify-content: flex-end; gap: 6px; padding: 4px 0; }
+/* "button" in the selector for the same iPad padding reason as the toolbar. */
+.handwrite-embed-bar button.handwrite-embed-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+.handwrite-embed-btn svg { width: 16px; height: 16px; }
+.handwrite-embed-pad {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  overflow: hidden;
+}

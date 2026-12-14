@@ -29,12 +29,15 @@ window.step = (budget) => {
 window.flush = () => { while (queue.length) queue.shift().run(); };
 window.queueSize = () => queue.reduce((a, it) => a + (it.cost || 0), 0);
 
-const COLORS = ["", "#e03131", "#1971c2", "#2f9e44", "#f08c00"], SIZES = [1.6, 2.6, 4.5];
+const COLORS = ["", "#e03131", "#1971c2", "#2f9e44", "#f08c00", "#ffd43b"], SIZES = [1.6, 2.6, 4.5];
 const btn = (label) => root.querySelector(`.handwrite-btn[aria-label="${label}"]`);
+const zoomBtn = (label) => root.querySelector(`.handwrite-zoom-btn[aria-label="${label}"]`);
+// Taps an entry in the open toolbar menu, by its text.
+const menuItem = (text) => [...root.querySelectorAll(".handwrite-item")].find((b) => b.textContent === text);
 // Picks colour and width with the real toolbar buttons, so the GIFs show it.
 function choose(color, size) {
   act(() => {
-    if (e.tool !== "pen" || e.color !== color) root.querySelectorAll(".handwrite-swatch")[COLORS.indexOf(color)].closest("button").click();
+    if (e.tool !== e.pen || e.color !== color) root.querySelectorAll(".handwrite-swatch")[COLORS.indexOf(color)].closest("button").click();
     if (e.size !== size) root.querySelectorAll(".handwrite-dot")[SIZES.indexOf(size)].closest("button").click();
   });
 }
@@ -54,7 +57,10 @@ function pen(points, color, size, pressure = 0.32) {
     // Light at the start and end of a stroke, as a real hand is.
     const t = n < 2 ? 1 : Math.min(1, i / 6, (n - 1 - i) / 6);
     const p = typeof pressure === "function" ? pressure(i / Math.max(1, n - 1)) : pressure * (0.55 + 0.45 * t) + 0.06 * Math.sin(i / 9);
-    return { clientX: box.left + x * unit, clientY: box.top + y * unit, pressure: p,
+    // Read the view when the sample is sent, so strokes land right after zooming or scrolling.
+    const s = e.surface;
+    const cx = s ? box.left + x * s.scale - s.ox : box.left + x * unit, cy = s ? box.top + y * s.scale - s.oy : box.top + y * unit;
+    return { clientX: cx, clientY: cy, pressure: p,
              pointerType: "pen", pointerId: 7, isPrimary: true, bubbles: true, cancelable: true };
   };
   const send = (type, ev) => { scroller.dispatchEvent(new PointerEvent(type, ev)); moveTip(type === "pointerup" ? null : ev); };
@@ -167,13 +173,13 @@ function arrow(x1, y1, x2, y2, color, size) {
 }
 const curve = (f, a, b, n = 200) => Array.from({ length: n + 1 }, (_, i) => f(a + ((b - a) * i) / n));
 
-const INK = "", RED = "#e03131", BLUE = "#1971c2", GREEN = "#2f9e44", ORANGE = "#f08c00";
+const INK = "", RED = "#e03131", BLUE = "#1971c2", GREEN = "#2f9e44", ORANGE = "#f08c00", YELLOW = "#ffd43b";
 const L = (k) => 36 * k - 5; // baseline on the k-th ruled line
 
 function setup() {
   const r = scroller.getBoundingClientRect();
   unit = scroller.clientWidth / 1000;
-  box = { left: r.left, top: r.top - scroller.scrollTop };
+  box = e.surface ? { left: r.left, top: r.top } : { left: r.left, top: r.top - scroller.scrollTop };
 }
 
 function noteScene() {
@@ -261,7 +267,90 @@ function eraseScene() {
   hold(20);
 }
 
+// Picks a drawing tool from the pen button's menu, as a user does (tap the selected pen, then an entry).
+function pickPen(name) {
+  act(() => root.querySelector(".handwrite-toolbar .handwrite-btn").click());
+  hold(12);
+  act(() => menuItem(name).click());
+  hold(4);
+}
+
+function pensScene() {
+  write("Five drawing tools", 60, L(3), 34, BLUE, 4.5);
+  pickPen("Pen");
+  write("Pen: smooth and even", 70, L(5), 25, INK, 2.6);
+  pickPen("Ballpoint");
+  write("Ballpoint: thin and steady", 70, L(7), 25, BLUE, 1.6);
+  pickPen("Brush");
+  write("Brush: bold and lively", 70, L(9), 27, RED, 2.6);
+  pickPen("Pencil");
+  write("Pencil: soft graphite", 70, L(11), 25, INK, 2.6);
+  pickPen("Highlighter");
+  // Over the word "bold".
+  pen(resample([[150, L(9) - 10], [207, L(9) - 11]], 1.4), YELLOW, 2.6, 0.4);
+  hold(10);
+  pickPen("Pen");
+  hold(25);
+}
+
+function lassoScene() {
+  write("Lasso: move and recolour", 60, L(3), 34, BLUE, 4.5);
+  // A small boat on waves.
+  line([[150, L(9)], [350, L(9)], [320, L(10)], [180, L(10)], [150, L(9)]], INK, 2.6, 0.4);
+  line([[250, L(9)], [250, L(5) + 10]], INK, 2.6, 0.2);
+  line([[250, L(5) + 14], [330, L(8) + 10], [250, L(8) + 10]], INK, 2.6, 0.3);
+  line(curve((t) => [130 + t, L(11) + 6 * Math.sin(t / 14)], 0, 240), INK, 2.6, 0);
+  hold(10);
+  act(() => btn("Lasso").click());
+  hold(10);
+  // Loop around the boat.
+  pen(resample(curve((t) => [245 + 155 * Math.cos(t), L(8) + 10 + 140 * Math.sin(t)], -1.2, 2 * Math.PI - 0.9, 240), 3), null, 0, 0.3);
+  hold(18);
+  // Drag it to the right.
+  pen(resample([[250, L(8)], [470, L(8) + 30], [600, L(8) + 70]], 3.2), null, 0, 0.3);
+  hold(15);
+  act(() => root.querySelectorAll(".handwrite-swatch")[2].closest("button").click());
+  hold(18);
+  act(() => root.querySelectorAll(".handwrite-swatch")[1].closest("button").click());
+  hold(18);
+  // Tap empty paper to drop the selection, then back to the pen.
+  pen([[180, L(15)], [180.5, L(15)]], null, 0, 0.3);
+  hold(8);
+  choose(INK, 2.6);
+  hold(25);
+}
+
+function canvasScene() {
+  write("Brainstorm", 60, L(3), 34, INK, 2.6);
+  hold(8);
+  act(() => btn("Paper and canvas").click());
+  hold(16);
+  act(() => menuItem("Infinite canvas").click());
+  hold(8);
+  write("Project ideas", 300, 420, 44, BLUE, 4.5);
+  line(curve((t) => [430 + 190 * Math.cos(t), 405 + 62 * Math.sin(t)], -0.3, 2 * Math.PI), ORANGE, 2.6, 1);
+  hold(10);
+  for (let i = 0; i < 2; i++) { act(() => zoomBtn("Zoom out").click()); hold(10); }
+  // Branches out into the space now in view, left of and above the first page too.
+  act(() => {
+    const s = e.surface, x0 = s.ox / s.scale, y0 = s.oy / s.scale;
+    const w = scroller.clientWidth / s.scale, h = scroller.clientHeight / s.scale;
+    const P = (fx, fy) => [x0 + fx * w, y0 + fy * h];
+    const branch = (from, to, text, color, dx, dy) => {
+      arrow(from[0], from[1], to[0], to[1], color, 4.5);
+      write(text, to[0] + dx, to[1] + dy, 60, color, 4.5);
+    };
+    branch([240, 400], P(0.2, 0.45), "sketches", RED, -260, -20);
+    branch([430, 340], P(0.42, 0.2), "reading", GREEN, -100, -30);
+    branch([620, 400], P(0.72, 0.38), "garden", ORANGE, 20, 10);
+    branch([500, 470], P(0.6, 0.78), "a trip", BLUE, 10, 60);
+    hold(20);
+    act(() => zoomBtn("Reset zoom").click());
+    hold(30);
+  });
+}
+
 
 // Explicit globals, so a recorder can inject this file with eval and still reach them.
 Object.assign(window, { attachInk, setup, act, hold, choose, pen, write, line, arrow, curve, resample, L, INK, RED, BLUE, GREEN, ORANGE,
-  noteScene, pressureScene, eraseScene, FONT });
+  YELLOW, noteScene, pressureScene, eraseScene, pensScene, lassoScene, canvasScene, FONT });

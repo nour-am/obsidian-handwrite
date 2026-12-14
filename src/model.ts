@@ -9,8 +9,15 @@ export const PAGE_W = 1000;
 /** Works for both on-page canvases and worker (offscreen) canvases. */
 export type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
+/**
+ * How a stroke is painted. "" is opaque ink drawn segment by segment (pen,
+ * ballpoint, brush: they differ only in the width factors stored per point).
+ * "pencil" and "marker" are translucent, even-width "flat" strokes.
+ */
+export type Kind = "" | "pencil" | "marker";
+
 /** The part of a stroke that is saved and sent to the renderer. */
-export interface StrokeData { id: number; color: string; size: number; pts: number[]; }
+export interface StrokeData { id: number; color: string; size: number; kind: Kind; pts: number[]; }
 
 export interface Stroke {
   /** Unique within the open note; not saved. */
@@ -19,6 +26,7 @@ export interface Stroke {
   color: string;
   /** Nominal width in page units. */
   size: number;
+  kind: Kind;
   /** Flat [x, y, w, x, y, w, ...]. w scales the nominal width (1 = nominal). */
   pts: number[];
   minX: number;
@@ -29,8 +37,8 @@ export interface Stroke {
 
 let nextId = 1;
 
-export function newStroke(color: string, size: number, id = nextId++): Stroke {
-  return { id, color, size, pts: [], minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+export function newStroke(color: string, size: number, kind: Kind = "", id = nextId++): Stroke {
+  return { id, color, size, kind, pts: [], minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
 }
 
 /** Width of the ink at a point. Shared by live drawing and redraws. */
@@ -97,6 +105,51 @@ export function drawSegments(ctx: Ctx, s: Stroke, from: number, to: number): voi
   }
 }
 
+const ALPHA: Record<Kind, number> = { "": 1, pencil: 0.7, marker: 0.35 };
+
+/**
+ * Trace a whole flat stroke as ONE path, then any `tip` points ([x, y, ...]).
+ * Translucent ink cannot be drawn a segment at a time like drawSegments: the
+ * overlapping round joints would show as dark beads. Same curve geometry as
+ * drawSegments (quadratics through the midpoints), constant width.
+ */
+export function drawFlat(ctx: Ctx, s: Stroke, tip: number[] | null): void {
+  const p = s.pts;
+  const n = p.length / 3;
+  if (n === 0) return;
+  ctx.lineWidth = s.size;
+  ctx.beginPath();
+  if (n === 1 && !(tip && tip.length)) {
+    ctx.arc(p[0], p[1], s.size / 2, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+  ctx.moveTo(p[0], p[1]);
+  if (n >= 2) ctx.lineTo((p[0] + p[3]) / 2, (p[1] + p[4]) / 2);
+  for (let i = 1; i < n - 1; i++) {
+    const a = i * 3, c = a + 3;
+    ctx.quadraticCurveTo(p[a], p[a + 1], (p[a] + p[c]) / 2, (p[a + 1] + p[c + 1]) / 2);
+  }
+  ctx.lineTo(p[n * 3 - 3], p[n * 3 - 2]);
+  if (tip) for (let i = 0; i < tip.length; i += 2) ctx.lineTo(tip[i], tip[i + 1]);
+  ctx.stroke();
+}
+
+/**
+ * Paint a whole stroke in `ink` if it has no colour of its own. Every full
+ * paint (tiles, embeds, the lasso's moving copy) goes through here so all
+ * routes agree. Leaves the context's style as it found it, apart from colour.
+ */
+export function drawStroke(ctx: Ctx, s: Stroke, ink: string, tip: number[] | null = null): void {
+  ctx.strokeStyle = ctx.fillStyle = s.color || ink;
+  if (!s.kind) { drawSegments(ctx, s, 1, s.pts.length / 3 + 1); return; }
+  ctx.save();
+  ctx.globalAlpha = ALPHA[s.kind];
+  if (s.kind === "marker") ctx.lineCap = "butt"; // a highlighter's flat ends
+  drawFlat(ctx, s, tip);
+  ctx.restore();
+}
+
 /** True if any part of the stroke passes within r of (x, y). */
 export function hitStroke(s: Stroke, x: number, y: number, r: number): boolean {
   if (x < s.minX - r || x > s.maxX + r || y < s.minY - r || y > s.maxY + r) return false;
@@ -116,28 +169,45 @@ export function hitStroke(s: Stroke, x: number, y: number, r: number): boolean {
 }
 
 // ---- file format -----------------------------------------------------------
-// { "version": 2, "strokes": [ { "c": "#rrggbb" | "", "s": 2.5, "p": [x10, y10, w100, ...] } ] }
+// { "version": 3, "bg": "grid", "strokes": [ { "c": "#rrggbb" | "", "s": 2.5, "t": "marker", "p": [x10, y10, w100, ...] } ] }
 // Coordinates are stored as integers (tenths of a page unit) to keep files small.
+// "bg" is this note's own paper; it is left out when the note follows the default.
+// "canvas" ("page" | "infinite") is this note's own canvas; likewise left out.
+// "t" is the stroke's Kind; it is left out for ordinary ink ("").
 // Version 1 stored raw pressure instead of the width factor; it is converted on load.
 
-export function serialize(strokes: Stroke[]): string {
-  const out = strokes.map((s) => {
+/** What a note file holds besides its strokes. */
+export interface Doc {
+  strokes: Stroke[];
+  /** Paper chosen for this note, or null to follow the default setting. */
+  bg: string | null;
+  /** Canvas chosen for this note, or null to follow the default setting. */
+  canvas?: "page" | "infinite" | null;
+}
+
+export function serialize(doc: Doc): string {
+  const strokes = doc.strokes.map((s) => {
     const p = new Array<number>(s.pts.length);
     for (let i = 0; i < s.pts.length; i += 3) {
       p[i] = Math.round(s.pts[i] * 10);
       p[i + 1] = Math.round(s.pts[i + 1] * 10);
       p[i + 2] = Math.round(s.pts[i + 2] * 100);
     }
-    return { c: s.color, s: s.size, p };
+    return s.kind ? { c: s.color, s: s.size, t: s.kind, p } : { c: s.color, s: s.size, p };
   });
-  return JSON.stringify({ version: 2, strokes: out });
+  return JSON.stringify({
+    version: 3,
+    ...(doc.bg ? { bg: doc.bg } : {}),
+    ...(doc.canvas ? { canvas: doc.canvas } : {}),
+    strokes,
+  });
 }
 
-interface RawFile { version?: unknown; strokes?: unknown }
-interface RawStroke { c?: unknown; s?: unknown; p?: unknown }
+interface RawFile { version?: unknown; bg?: unknown; canvas?: unknown; strokes?: unknown }
+interface RawStroke { c?: unknown; s?: unknown; t?: unknown; p?: unknown }
 
-export function deserialize(data: string): Stroke[] {
-  if (!data.trim()) return [];
+export function deserialize(data: string): Doc {
+  if (!data.trim()) return { strokes: [], bg: null, canvas: null };
   const raw = JSON.parse(data) as RawFile | null; // throws on a corrupt file; callers must not overwrite it
   const v1 = !(Number(raw?.version) >= 2);
   const strokes: Stroke[] = [];
@@ -146,12 +216,14 @@ export function deserialize(data: string): Stroke[] {
     const p = r?.p;
     if (!Array.isArray(p) || p.length < 3) continue;
     const n = p as number[];
-    const s = newStroke(typeof r?.c === "string" ? r.c : "", Number(r?.s) || 2.5);
+    const kind: Kind = r?.t === "pencil" || r?.t === "marker" ? r.t : "";
+    const s = newStroke(typeof r?.c === "string" ? r.c : "", Number(r?.s) || 2.5, kind);
     for (let i = 0; i + 2 < n.length; i += 3) {
       const w = n[i + 2] / 100;
       addPoint(s, n[i] / 10, n[i + 1] / 10, v1 ? 0.4 + 1.2 * w : w);
     }
     strokes.push(s);
   }
-  return strokes;
+  const canvas = raw?.canvas === "page" || raw?.canvas === "infinite" ? raw.canvas : null;
+  return { strokes, bg: typeof raw?.bg === "string" && raw.bg ? raw.bg : null, canvas };
 }

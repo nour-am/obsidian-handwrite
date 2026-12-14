@@ -43,8 +43,8 @@
 // Writes sample notes through the real engine with synthetic pen events (see
 // demo-ink.js), for the README screenshots and GIFs.
 //   ?auto=1              write the note at once (screenshots)
-//   ?scene=note|pressure|erase|themes, then step(n) from a recorder (GIFs)
-//   ?dark=1  ?bg=grid|dots|plain|ruled  ?cursor=1 (show the pencil tip)
+//   ?scene=note|pressure|erase|themes|pens|lasso|canvas, then step(n) from a recorder (GIFs)
+//   ?dark=1  ?bg=grid|dots|plain|ruled|narrow|margin  ?cursor=1 (show the pencil tip)
 const q = new URLSearchParams(location.search);
 if (q.get("dark") === "1") document.documentElement.classList.add("dark");
 const pad = new Handwrite.Pad(document.getElementById("host"), {
@@ -65,16 +65,19 @@ function themesScene() {
     cap.style.display = "block";
     cap.textContent = text;
   });
-  show(false, "ruled", "Light · Ruled"); hold(26);
-  show(true, "ruled", "Dark · Ruled"); hold(26);
-  show(true, "grid", "Dark · Grid"); hold(26);
-  show(false, "grid", "Light · Grid"); hold(26);
-  show(false, "dots", "Light · Dots"); hold(26);
-  show(true, "plain", "Dark · Plain"); hold(26);
+  show(false, "ruled", "Light · Ruled"); hold(24);
+  show(true, "ruled", "Dark · Ruled"); hold(24);
+  show(true, "narrow", "Dark · Narrow ruled"); hold(24);
+  show(false, "margin", "Light · Ruled with margin"); hold(24);
+  show(false, "grid", "Light · Grid"); hold(24);
+  show(true, "grid", "Dark · Grid"); hold(24);
+  show(true, "dots", "Dark · Dots"); hold(24);
+  show(false, "plain", "Light · Plain"); hold(24);
 }
 
 window.drawDemo = () => { pad.load(""); setup(); noteScene(); flush(); return { font: FONT, strokes: e.strokes.length }; };
-const SCENES = { note: noteScene, pressure: pressureScene, erase: eraseScene, themes: themesScene };
+const SCENES = { note: noteScene, pressure: pressureScene, erase: eraseScene, themes: themesScene,
+  pens: pensScene, lasso: lassoScene, canvas: canvasScene };
 if (q.get("auto") === "1") drawDemo();
 else if (SCENES[q.get("scene")]) { pad.load(""); setup(); SCENES[q.get("scene")](); }
 </script>
