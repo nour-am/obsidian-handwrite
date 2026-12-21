@@ -1,12 +1,14 @@
 // The page side of the drawing surface: a natively scrolling column of canvas
-// tiles. It owns layout and scrolling only. Pixels are the Renderer's job,
-// which runs in a worker when possible (see renderer.ts for why).
+// tiles. The Renderer paints the tiles in a worker when possible. A separate
+// preview covers them while zooming (see zoom-preview.ts).
 //
 // Why tiles: the page scrolls with the system's own scrolling, so finger
 // scrolling has real momentum and never waits on JavaScript. Only tiles near
 // the viewport exist, so memory stays bounded however long the note gets.
 
-import { PAGE_W } from "./model";
+import { bounds } from "./lasso";
+import { PAGE_W, Stroke } from "./model";
+import { Extent, ZoomPreview, sizePaper } from "./zoom-preview";
 import { Renderer } from "./renderer";
 
 const TILE_H = 256; // CSS px. Small tiles keep each frame handed to the compositor small.
@@ -67,12 +69,17 @@ export class Surface {
   private fitKey = "";
   private syncQueued = false;
   private ro: ResizeObserver;
+  private inkBounds: number[] | null = null;
+  private preview: ZoomPreview | null = null;
+  private pinching = false;
+  private fenceTimer = 0;
+  private fenceN = 0;
 
   /**
    * @param workerUrl script for the render worker, or null to draw on the page
-   * @param bounds [minX, minY, maxX, maxY] of all ink in page units, or null if there is none
+   * @param strokes current ink, for the canvas extent and pinch preview
    */
-  constructor(private host: HTMLElement, workerUrl: string | null, private bounds: () => number[] | null) {
+  constructor(private host: HTMLElement, workerUrl: string | null, private strokes: () => Stroke[]) {
     host.classList.add("handwrite-host");
     this.scroller = host.appendChild(document.createElement("div"));
     this.scroller.className = "handwrite-scroller";
@@ -90,6 +97,7 @@ export class Surface {
     if (workerUrl && typeof Worker !== "undefined" && "transferControlToOffscreen" in overlay) {
       try { this.worker = new Worker(workerUrl); } catch { /* blocked: draw on the page instead */ }
     }
+    this.worker?.addEventListener("message", this.onWorkerMessage);
     this.r = this.worker ? remote(this.worker) : new Renderer();
     this.mode = this.worker ? "worker" : "page";
     this.r.setOverlay(this.give(overlay));
@@ -107,6 +115,9 @@ export class Surface {
 
   destroy(): void {
     this.ro.disconnect();
+    this.viewW = 0; // ignore queued scroll callbacks
+    this.clearPreview();
+    this.worker?.removeEventListener("message", this.onWorkerMessage);
     this.scroller.removeEventListener("scroll", this.onScroll);
     this.r.destroy();
     this.worker?.terminate();
@@ -130,6 +141,7 @@ export class Surface {
   private onScroll = (): void => {
     this.scrollTop = this.scroller.scrollTop;
     this.scrollLeft = this.scroller.scrollLeft;
+    if (this.preview && !this.pinching) this.showPreview(this.zoom, this.ox, this.oy);
     if (this.syncQueued) return;
     this.syncQueued = true;
     window.requestAnimationFrame(() => {
@@ -145,6 +157,7 @@ export class Surface {
     if (!w || !h) return; // hidden tab
     const oldScale = this.scale;
     const widthChanged = w !== this.viewW;
+    if (widthChanged || h !== this.viewH) this.clearPreview();
     const x = this.ox / oldScale, y = this.oy / oldScale; // page point at the view's top-left
     this.viewW = w;
     this.viewH = h;
@@ -164,13 +177,16 @@ export class Surface {
     this.scrollLeft = this.scroller.scrollLeft;
   }
 
+  private columnWidth(scale: number): number {
+    return Math.min(this.viewW, Math.round(PAGE_W * scale));
+  }
+
   /** Apply zoom and view width: scale, page box, tile grid. */
   private rescale(): void {
     this.scale = (this.zoom * this.viewW) / PAGE_W;
     // Columns are a page wide, or a view wide when zoomed in. They do not
     // depend on the canvas extent, so growing the canvas never resizes a tile.
-    this.colW = Math.min(this.viewW, Math.round(PAGE_W * this.scale));
-    this.content.style.setProperty("--handwrite-unit", this.scale + "px");
+    this.colW = this.columnWidth(this.scale);
     this.fitContent();
   }
 
@@ -184,34 +200,89 @@ export class Surface {
     const rect = this.scroller.getBoundingClientRect();
     const vx = fx === undefined ? this.viewW / 2 : fx - rect.left;
     const vy = fy === undefined ? this.viewH / 2 : fy - rect.top;
-    const old = this.scale;
-    const x = (vx + this.ox) / old, y = (vy + this.oy) / old; // page units
+    const { ext, left, top } = this.zoomPosition(z, vx, vy);
+    // For buttons and wheel events, prepare the preview before telling the
+    // worker to resize any canvases that may still be visible.
+    if (this.worker && !this.pinching) this.showPreview(z, left + ext.offX - ext.pageLeft, top + ext.offY, ext);
+    this.pinching = false;
     this.zoom = z;
     this.rescale();
-    this.scroller.scrollLeft = x * this.scale - this.offX + this.pageLeft - vx;
-    this.scroller.scrollTop = y * this.scale - this.offY - vy;
+    this.scroller.scrollLeft = left;
+    this.scroller.scrollTop = top;
     this.readScroll();
     this.syncTiles();
+    if (!this.worker) { this.clearPreview(); return; }
+
+    // Keep exactly one copy of the ink visible (including translucent strokes)
+    // until the refreshed worker tiles have reached the compositor.
+    // Native scroll coordinates can be rounded to whole pixels.
+    if (left !== this.scrollLeft || top !== this.scrollTop) this.showPreview(z, this.ox, this.oy);
+    const n = ++this.fenceN;
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+      if (n === this.fenceN) this.r.fence(n);
+    }));
+    window.clearTimeout(this.fenceTimer);
+    this.fenceTimer = window.setTimeout(() => this.finishZoom(n), 500);
   }
 
-  /**
-   * Live pinch preview: scale the page layer (spacer and tiles together) by k
-   * around (vx, vy), in px from the view's top-left corner; k = 1 removes it. A CSS transform is done by
-   * the compositor, so nothing is repainted and no tile changes per frame.
-   * Untested on iPad: CLAUDE.md fact 4 says worker canvases on iOS 18.0 can
-   * blank when their container repaints; a transform should not count as one.
-   */
-  previewZoom(k: number, vx = 0, vy = 0): void {
-    if (k === 1) {
-      this.content.style.transform = this.tileBox.style.transform = "";
-      return;
-    }
-    // The focal point in scroll-content px. Origins are relative to each box,
-    // the spacer starts pageLeft from the left, the tile box at page (0, 0).
-    const x = vx + this.scrollLeft, y = vy + this.scrollTop;
-    this.content.style.transformOrigin = `${x - this.pageLeft}px ${y}px`;
-    this.tileBox.style.transformOrigin = `${x - this.pageLeft + this.offX}px ${y + this.offY}px`;
-    this.content.style.transform = this.tileBox.style.transform = `scale(${k})`;
+  /** Pinch and commit must agree even when the page is centred or hits an edge. */
+  private zoomPosition(z: number, vx: number, vy: number) {
+    const k = z / this.zoom;
+    const ext = this.extent(z * this.viewW / PAGE_W);
+    const left = (vx + this.ox) * k - vx - ext.offX + ext.pageLeft;
+    const top = (vy + this.oy) * k - vy - ext.offY;
+    return {
+      ext,
+      left: Math.max(0, Math.min(ext.w - this.viewW, left)),
+      top: Math.max(0, Math.min(ext.h - this.viewH, top)),
+    };
+  }
+
+  previewZoom(k: number, vx: number, vy: number): void {
+    this.pinching = true;
+    const z = this.zoom * k;
+    const { ext, left, top } = this.zoomPosition(z, vx, vy);
+    this.showPreview(z, left + ext.offX - ext.pageLeft, top + ext.offY, ext);
+  }
+
+  cancelPinch(): void {
+    this.pinching = false;
+    // A previous zoom may still be waiting for the worker.
+    if (this.fenceTimer) this.showPreview(this.zoom, this.ox, this.oy);
+    else this.clearPreview();
+  }
+
+  private showPreview(z: number, ox: number, oy: number, ext = this.extent(this.scale)): void {
+    this.preview ??= new ZoomPreview(this.host, this.viewW, this.viewH, this.dpr);
+    this.preview.show(ext, z * this.viewW / PAGE_W, z, ox, oy, this.strokes(), this.ink);
+  }
+
+  private onWorkerMessage = (e: MessageEvent<{ fence?: number } | boolean>): void => {
+    const n = typeof e.data === "object" ? e.data.fence : undefined;
+    if (n === undefined || n !== this.fenceN) return;
+    // The tiles are drawn, but their frames reach the screen outside the
+    // page's render loop. Frame counting alone is a thin margin at 120 Hz, so
+    // also wait a fixed time. The preview shows the same ink, so holding it a
+    // little longer costs nothing; dropping it early flashes blank tiles.
+    window.setTimeout(() => window.requestAnimationFrame(() => this.finishZoom(n)), 80);
+  };
+
+  private finishZoom(n: number): void {
+    if (n !== this.fenceN) return;
+    window.clearTimeout(this.fenceTimer);
+    this.fenceTimer = 0;
+    if (!this.pinching) this.clearPreview();
+  }
+
+  /** Also called before editing so an old preview can never cover fresh ink. */
+  clearPreview(): void {
+    if (!this.preview) return;
+    ++this.fenceN;
+    window.clearTimeout(this.fenceTimer);
+    this.fenceTimer = 0;
+    this.pinching = false;
+    this.preview.destroy();
+    this.preview = null;
   }
 
   private dropTile(key: string, t: { id: number; el: HTMLCanvasElement }): void {
@@ -239,6 +310,7 @@ export class Surface {
   refreshTheme(): void {
     const ink = getComputedStyle(this.host).color || "#000";
     if (ink === this.ink) return;
+    this.clearPreview();
     this.ink = ink;
     this.pushView();
   }
@@ -252,7 +324,19 @@ export class Surface {
    */
   fitContent(): void {
     if (!this.viewW) return;
-    const s = this.scale, b = this.bounds();
+    const strokes = this.strokes();
+    this.inkBounds = strokes.length ? bounds(strokes) : null;
+    const ext = this.extent(this.scale);
+    const { offX, offY, rightPx, h, pageLeft } = ext;
+    const key = [this.scale, this.colW, rightPx, offX, offY, h, pageLeft, this.infinite].join();
+    if (key === this.fitKey) return;
+    this.fitKey = key;
+    this.applyExtent(ext);
+  }
+
+  /** Uses cached ink bounds so a moving pinch never scans the note for layout. */
+  private extent(s: number): Extent {
+    const b = this.inkBounds, colW = this.columnWidth(s);
     const [minX, minY, maxX, maxY] = b ?? [0, 0, 0, 0];
     // A page ignores ink that only pokes past its edge (a pen's width at the
     // border did so before infinite canvases existed); real ink outside widens it.
@@ -270,18 +354,13 @@ export class Surface {
       }
       right = Math.max(right, left + this.viewW / s, maxX + roomX);
     }
-    this.originX = left;
-    this.originY = top;
     const offX = Math.round(left * s), offY = Math.round(top * s);
     const rightPx = this.infinite
-      ? Math.ceil(Math.round(right * s) / this.colW) * this.colW // whole columns
+      ? Math.ceil(Math.round(right * s) / colW) * colW // whole columns
       : Math.round(right * s);
     const w = rightPx - offX, h = Math.ceil(bottomPx) - offY;
     const pageLeft = Math.max(0, Math.floor((this.viewW - w) / 2));
-    const key = [s, this.colW, rightPx, offX, offY, h, pageLeft, this.infinite].join();
-    if (key === this.fitKey) return;
-    this.fitKey = key;
-    this.applyExtent(offX, offY, rightPx, w, h, pageLeft);
+    return { offX, offY, rightPx, w, h, pageLeft };
   }
 
   /**
@@ -294,16 +373,15 @@ export class Surface {
    * 18.0 can blank when their container repaints or resizes; moving the tile
    * box is a new kind of change and needs a device to confirm.
    */
-  private applyExtent(offX: number, offY: number, rightPx: number, w: number, h: number, pageLeft: number): void {
+  private applyExtent(ext: Extent): void {
+    const { offX, offY, rightPx, h, pageLeft } = ext;
+    this.originX = offX / this.scale;
+    this.originY = offY / this.scale;
     const dx = pageLeft - offX - (this.pageLeft - this.offX), dy = this.offY - offY;
     this.offX = offX; this.offY = offY; this.rightPx = rightPx;
     this.contentH = h; this.pageLeft = pageLeft;
-    const c = this.content.style;
-    c.width = w + "px";
-    c.height = h + "px";
-    c.marginLeft = pageLeft + "px";
-    // Keeps ruled, grid, dot and margin lines locked to page coordinates.
-    c.backgroundPosition = offX || offY ? `${-offX}px ${-offY}px` : "";
+    sizePaper(this.content, ext, this.scale, this.zoom);
+    this.content.style.marginLeft = pageLeft + "px";
     this.tileBox.style.left = pageLeft - offX + "px";
     this.tileBox.style.top = -offY + "px";
     // Whole pixels, so tiles sit on the pixel grid and the paper lines up with

@@ -1,9 +1,8 @@
 // Two-finger pinch to zoom. Kept apart from the engine's touch handling so the
 // two stay easy to change independently.
 //
-// While the fingers move, the page layer is only CSS-scaled (Surface.previewZoom),
-// which costs the compositor nothing. The real zoom, which re-lays out and
-// repaints tiles, happens once when the fingers lift.
+// While the fingers move, only the preview changes. The real zoom, which
+// re-lays out and repaints tiles, happens once when the fingers lift.
 
 import { Surface, ZOOM_MAX, ZOOM_MIN } from "./surface";
 
@@ -45,6 +44,7 @@ export class Pinch {
   }
 
   private begin(cx: number, cy: number): void {
+    if (this.armed) this.cancel();
     const r = this.surface.scroller.getBoundingClientRect(); // fingers only: the pencil is up
     this.cx = cx; this.cy = cy;
     this.vx = cx - r.left; this.vy = cy - r.top;
@@ -57,25 +57,29 @@ export class Pinch {
     if (!this.armed) return;
     if (this.busy()) { this.cancel(); return; }
     if (!this.active && !moved) return;
-    this.active = true;
     const z = this.surface.zoom;
-    this.k = Math.min(ZOOM_MAX / z, Math.max(ZOOM_MIN / z, k));
+    const next = Math.min(ZOOM_MAX / z, Math.max(ZOOM_MIN / z, k));
+    if (next === this.k) return;
+    this.active = true;
+    this.k = next;
     this.surface.previewZoom(this.k, this.vx, this.vy);
   }
 
   private end(): void {
-    const was = this.active, k = this.k;
-    this.cancel();
-    if (was && k !== 1 && !this.busy()) this.commit(this.surface.zoom * k, this.cx, this.cy);
+    if (!this.active || this.k === 1 || this.busy()) { this.cancel(); return; }
+    this.armed = this.active = false;
+    // Keep the preview in place while setZoom changes the scroll position.
+    this.commit(this.surface.zoom * this.k, this.cx, this.cy);
   }
 
-  private cancel(): void {
-    if (this.active) this.surface.previewZoom(1);
+  cancel(): void {
+    if (this.active) this.surface.cancelPinch();
     this.armed = this.active = false;
     this.k = 1;
   }
 
   private onTouch = (e: TouchEvent): void => {
+    if (e.type === "touchcancel") { this.cancel(); return; }
     // The pencil writing (one touch, no pinch under way): nothing to do, so do nothing.
     if (e.touches.length < 2 && !this.armed && !this.active) return;
     const fingers: Touch[] = [];
@@ -90,7 +94,10 @@ export class Pinch {
         if (!this.armed) {
           if (!this.busy() && d > 0) { this.begin((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2); this.d0 = d; }
         } else this.update(d / this.d0, Math.abs(d - this.d0) > MOVE_PX);
-      } else if (this.armed) this.end(); // a finger lifted, or a third (or the pencil) joined
+      } else if (this.armed) {
+        if (e.type === "touchend") this.end();
+        else this.cancel(); // a third finger or the pencil joined
+      }
     }
     // Stop the browser scrolling under a pinch.
     if (this.active && e.cancelable) e.preventDefault();

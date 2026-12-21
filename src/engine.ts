@@ -87,6 +87,7 @@ export class Engine {
   stats = { type: "-", events: 0, samples: 0, predicted: 0, ms: 0 };
 
   private _tool: Tool = "pen";
+  private previousTool: Tool = "eraser";
   private strokes: Stroke[] = [];
   private undoStack: Op[] = [];
   private redoStack: Op[] = [];
@@ -106,27 +107,19 @@ export class Engine {
   private rawY = 0;
   private lastW = 1;
   private stab = new Stabilizer();
-  private lastPenEnd = 0;
+  private lastPenEnd = -Infinity;
+  private hovering = false;
   private fingers = new Map<number, [number, number]>(); // pointerId -> client x, y (finger-draw mode)
   private pinch: Pinch;
 
   constructor(host: HTMLElement, public opts: EngineOptions) {
-    this.surface = new Surface(host, opts.workerUrl ?? null, () => {
-      if (!this.strokes.length) return null;
-      const b = [Infinity, Infinity, -Infinity, -Infinity];
-      for (const s of this.strokes) {
-        if (s.minX < b[0]) b[0] = s.minX;
-        if (s.minY < b[1]) b[1] = s.minY;
-        if (s.maxX > b[2]) b[2] = s.maxX;
-        if (s.maxY > b[3]) b[3] = s.maxY;
-      }
-      return b;
-    });
+    this.surface = new Surface(host, opts.workerUrl ?? null, () => this.strokes);
     const el = this.surface.scroller;
     el.addEventListener("pointerdown", this.onDown);
     el.addEventListener("pointermove", this.onMove);
     el.addEventListener("pointerup", this.onUp);
     el.addEventListener("pointercancel", this.onUp);
+    el.addEventListener("pointerleave", this.onLeave);
     el.addEventListener("touchstart", this.onTouch, { passive: false });
     el.addEventListener("touchmove", this.onTouch, { passive: false });
     el.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -134,16 +127,28 @@ export class Engine {
     el.addEventListener("wheel", this.onWheel, { passive: false });
     // Fingers only, and never under or just after the pencil (palm), the same rule as onTouch.
     this.pinch = new Pinch(this.surface,
-      () => (this.active !== null && this.stats.type === "pen") || performance.now() - this.lastPenEnd < 250,
+      () => this.penBusy,
       (z, x, y) => this.setZoom(z, x, y));
     this.applyOptions();
   }
 
   get tool(): Tool { return this._tool; }
   set tool(t: Tool) {
-    if (t !== this._tool) this.select([]);
+    if (t === this._tool || this.active !== null) return;
+    this.hideHover();
+    this.select([]);
+    this.previousTool = this._tool;
     this._tool = t;
     if (isPen(t)) this.pen = t;
+  }
+
+  /** Changing colour, width or options doesn't replace either tool. */
+  switchToPreviousTool(): void {
+    if (!this.pinch.active) this.tool = this.previousTool;
+  }
+
+  get penBusy(): boolean {
+    return (this.active !== null && this.stats.type === "pen") || performance.now() - this.lastPenEnd < 250;
   }
 
   /** Colour and width of the current drawing tool. */
@@ -168,6 +173,7 @@ export class Engine {
   private applyCanvas(): void {
     const infinite = this.canvasMode === "infinite";
     if (infinite === this.surface.infinite) return;
+    this.surface.clearPreview();
     this.surface.infinite = infinite;
     this.surface.fitContent();
     this.surface.syncTiles();
@@ -185,6 +191,9 @@ export class Engine {
 
   load(text: string): void {
     const doc = deserialize(text);
+    this.hideHover();
+    this.pinch.cancel();
+    this.surface.clearPreview();
     this.select([]);
     this.strokes = doc.strokes;
     this.background = doc.bg;
@@ -214,7 +223,8 @@ export class Engine {
 
   /** Zoom (clamped to 0.5-4) around a point in client px, or the view's centre. */
   setZoom(z: number, focalX?: number, focalY?: number): void {
-    if (this.active !== null) return; // never re-lay out under the pencil
+    if (this.active !== null || this.pinch.active) return; // never re-lay out under the pencil
+    this.hideHover();
     const before = this.surface.zoom;
     this.surface.setZoom(z, focalX, focalY);
     if (this.surface.zoom === before) return;
@@ -260,6 +270,7 @@ export class Engine {
   }
 
   private changed(): void {
+    this.surface.clearPreview();
     this.surface.fitContent();
     this.surface.syncTiles();
     this.opts.onChange?.();
@@ -292,6 +303,7 @@ export class Engine {
   // ---- pointer input -------------------------------------------------------
 
   private onDown = (e: PointerEvent): void => {
+    this.hideHover();
     if (e.pointerType === "touch" && this.opts.fingerDraws) {
       this.fingers.set(e.pointerId, [e.clientX, e.clientY]);
       if (this.fingers.size > 1) { this.abort(); return; } // second finger: scroll instead
@@ -302,6 +314,8 @@ export class Engine {
       (e.pointerType === "mouse" && e.button === 0 && e.offsetX < this.surface.viewW) ||
       (e.pointerType === "touch" && this.opts.fingerDraws);
     if (!draws) return;
+    this.pinch.cancel();
+    this.surface.clearPreview();
     e.preventDefault();
     try { this.surface.scroller.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
 
@@ -333,6 +347,10 @@ export class Engine {
   };
 
   private onMove = (e: PointerEvent): void => {
+    if (this.active === null && e.pointerType === "pen" && !e.buttons) {
+      this.hover(e);
+      return;
+    }
     if (e.pointerType === "touch" && this.fingers.size > 1 && this.fingers.has(e.pointerId)) {
       // Two-finger scroll in finger-draw mode (held still while pinching, so
       // the preview's focal point stays put).
@@ -374,6 +392,7 @@ export class Engine {
   };
 
   private onUp = (e: PointerEvent): void => {
+    if (e.type === "pointercancel") this.hideHover();
     this.fingers.delete(e.pointerId);
     if (e.pointerId !== this.active) return;
     this.active = null;
@@ -394,7 +413,7 @@ export class Engine {
     } else if (this.lasso) {
       this.lassoUp();
     } else {
-      this.surface.r.eraser(0, 0, 0, this.surface.ox, this.surface.oy);
+      this.surface.r.cursor(0, 0, 0, null, this.surface.ox, this.surface.oy);
     }
     this.commit(op);
   };
@@ -407,9 +426,36 @@ export class Engine {
     this.stroke = this.op = null;
     if (s) this.surface.r.end(false);
     else if (this.lasso) this.lassoCancel();
-    else this.surface.r.eraser(0, 0, 0, this.surface.ox, this.surface.oy);
+    else this.surface.r.cursor(0, 0, 0, null, this.surface.ox, this.surface.oy);
     this.commit(op); // keeps anything already erased
   }
+
+  // Hover uses the existing overlay. Never replace a lasso selection or put
+  // hover samples into the stroke stream.
+  private hover(e: PointerEvent): void {
+    if (this.tool === "lasso" || this.pinch.active || this.fingers.size) return;
+    const v = this.surface;
+    if (!this.hovering) {
+      const rect = v.scroller.getBoundingClientRect();
+      this.left = rect.left;
+      this.top = rect.top;
+      this.hovering = true;
+    }
+    const erase = this.tool === "eraser";
+    const width = this.pen === "marker" ? this.size * MARKER_SCALE : this.size;
+    const r = erase ? this.eraserSize / v.scale : Math.max(width / 2, 1.5 / v.scale);
+    v.r.cursor(this.px(e), this.py(e), r, erase ? null : this.color, v.ox, v.oy);
+  }
+
+  private hideHover(): void {
+    if (!this.hovering) return;
+    this.hovering = false;
+    this.surface.r.cursor(0, 0, 0, null, this.surface.ox, this.surface.oy);
+  }
+
+  private onLeave = (e: PointerEvent): void => {
+    if (e.pointerType === "pen") this.hideHover();
+  };
 
   private px(e: PointerEvent): number { return this.cx(e) / this.surface.scale; }
   private py(e: PointerEvent): number { return this.cy(e) / this.surface.scale; }
@@ -470,7 +516,7 @@ export class Engine {
     }
     this.lastX = x; this.lastY = y;
     if (gone.length) this.surface.r.remove(gone);
-    this.surface.r.eraser(x, y, r, this.surface.ox, this.surface.oy);
+    this.surface.r.cursor(x, y, r, null, this.surface.ox, this.surface.oy);
   }
 
   // ---- lasso and selection -------------------------------------------------
@@ -590,6 +636,7 @@ export class Engine {
 
   /** The overlay does not scroll with the page, so the selection box is redrawn. */
   private onScroll = (): void => {
+    this.hideHover();
     if (this.sel.length && this.active === null) this.lassoShow();
   };
 }

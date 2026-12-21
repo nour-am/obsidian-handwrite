@@ -23,13 +23,14 @@ Object.assign(HTMLElement.prototype, {
   createEl(tag, o) { const e = this.appendChild(document.createElement(tag)); if (o && o.text) e.textContent = o.text;
     if (o && o.cls) e.className = o.cls; if (o && o.attr) for (const k in o.attr) e.setAttribute(k, o.attr[k]); return e; },
 });
-const log = { notices: [], saves: 0, commands: [], views: {}, exts: [], embeds: {}, cleanups: [] };
+const log = { notices: [], saves: 0, commands: [], protocols: {}, views: {}, exts: [], embeds: {}, cleanups: [] };
 // Chainable stand-in for Setting and its controls. add*() hands the callback a
 // control, as Obsidian does; onChange() callbacks are stored, not called.
 const chain = (extra = {}) => new Proxy(extra, { get: (t, k) => (k in t ? t[k] : (...a) => { if (String(k).startsWith("add") && typeof a[0] === "function") a[0](chain()); return chain(extra); }) });
 const obsidian = {
   Plugin: class { constructor(app) { this.app = app; } async loadData() { return null; } async saveData() {}
     registerView(t, f) { log.views[t] = f; } registerExtensions(e, t) { log.exts.push([e, t]); }
+    registerObsidianProtocolHandler(action, f) { log.protocols[action] = f; }
     addRibbonIcon() {} addCommand(c) { log.commands.push(c); } register(f) { log.cleanups.push(f); } registerEvent() {} addSettingTab(t) { log.tab = t; } },
   // Menu stand-in for "file-menu": records the items' titles and click handlers.
   Menu: class { constructor() { this.items = []; } addItem(f) { const it = {}; f(chain({ setTitle: (t) => { it.title = t; return chain({ setIcon: () => chain({ onClick: (c) => { it.click = c; } }) }); } })); this.items.push(it); } },
@@ -42,7 +43,7 @@ const obsidian = {
   MarkdownView: class {}, TFile: class { constructor(path) { this.path = path; this.name = path.split("/").pop(); this.basename = this.name.replace(/\.[^.]*$/, ""); this.extension = path.split(".").pop(); this.parent = { path: "/" }; } }, WorkspaceLeaf: class {}, App: class {},
   normalizePath: (p) => p,
   moment: () => ({ format: () => "2026-01-01 00.00.00" }),
-  setIcon: () => {}, // no icon set here, so the toolbar uses its built-in SVGs
+  addIcon() {}, removeIcon() {},
 };
 const app = {
   workspace: { handlers: {}, on(e, f) { (this.handlers[e] ||= []).push(f); return {}; }, getLeavesOfType() { return []; }, getActiveViewOfType() { return null; },
@@ -71,3 +72,5 @@ window.runPluginTest = async () => {
   return { workerUrl: !!plugin.workerUrl, mode: view.pad.engine.surface.mode, exts: log.exts, commands: log.commands.map((c) => c.id), embedRegistered: Object.keys(log.embeds) };
 };
 </script>
+<script src="gestures.js"></script>
+<script src="toolbar.js"></script>

@@ -1,12 +1,10 @@
-import { App, Component, MarkdownView, Menu, Notice, Plugin, PluginSettingTab, Setting, TFile, TextFileView, WorkspaceLeaf, moment, normalizePath, setIcon } from "obsidian";
+import { App, Component, MarkdownView, Menu, Notice, Plugin, PluginSettingTab, Setting, TFile, TextFileView, WorkspaceLeaf, addIcon, normalizePath, removeIcon } from "obsidian";
 import { PAGE_W, Stroke, deserialize, drawStroke } from "./model";
 import { renderImages } from "./export";
-import { BACKGROUNDS, Background, IconName, Pad, PadOptions } from "./pad";
+import { BACKGROUNDS, Background, Pad, PadOptions } from "./pad";
+import { NOTE_ICON, icon } from "./icons";
 
-const OBSIDIAN_ICONS: Record<IconName, string> = {
-  pen: "pen-line", ball: "pen", brush: "brush", pencil: "pencil", marker: "highlighter",
-  eraser: "eraser", lasso: "lasso", undo: "undo-2", redo: "redo-2", paper: "file-text",
-};
+const NOTE_ICON_ID = "handwrite-nib";
 
 /** Compiled source of src/worker.ts, embedded at build time (see esbuild.config.mjs). */
 declare const __WORKER_SOURCE__: string;
@@ -16,6 +14,7 @@ const EXT = "handwrite";
 
 interface Settings {
   fingerDraws: boolean;
+  fingerDoubleTap: NonNullable<PadOptions["fingerDoubleTap"]>;
   prediction: boolean;
   background: Background;
   /** Canvas for notes that have not chosen their own. */
@@ -28,7 +27,10 @@ interface Settings {
   /** What tapping an embedded note's preview does. */
   embedTap: "edit" | "open";
 }
-const DEFAULTS: Settings = { fingerDraws: false, prediction: true, background: "ruled", canvas: "page", smoothing: 0.65, pressure: 0.5, worker: true, embedTap: "edit" };
+const DEFAULTS: Settings = {
+  fingerDraws: false, fingerDoubleTap: "previous", prediction: true, background: "ruled", canvas: "page",
+  smoothing: 0.65, pressure: 0.5, worker: true, embedTap: "edit",
+};
 
 /** Resolves true if a worker started from `url` can draw on a canvas. Never rejects. */
 function probeWorker(url: string): Promise<boolean> {
@@ -52,7 +54,7 @@ function probeWorker(url: string): Promise<boolean> {
 }
 
 class HandwriteView extends TextFileView {
-  private pad: Pad | null = null;
+  pad: Pad | null = null;
   /** Set when the file could not be parsed, so we never overwrite it. */
   private unreadable: string | null = null;
 
@@ -60,7 +62,7 @@ class HandwriteView extends TextFileView {
 
   getViewType(): string { return VIEW_TYPE; }
   getDisplayText(): string { return this.file?.basename ?? "Handwritten note"; }
-  getIcon(): string { return "pencil"; }
+  getIcon(): string { return NOTE_ICON_ID; }
 
   async onOpen(): Promise<void> {
     this.contentEl.empty();
@@ -198,13 +200,13 @@ class HandwriteEmbed extends Component {
     this.el.empty();
     this.el.addClass("is-editing");
     const bar = this.el.createDiv({ cls: "handwrite-embed-bar" });
-    const button = (label: string, icon: string, run: () => void): void => {
+    const button = (label: string, glyph: "open" | "check", run: () => void): void => {
       const b = bar.createEl("button", { cls: "handwrite-embed-btn", attr: { "aria-label": label } });
-      setIcon(b.createSpan(), icon);
+      icon(b, glyph);
       b.createSpan({ text: label });
       b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); run(); });
     };
-    button("Open", "external-link", () => void this.open());
+    button("Open", "open", () => void this.open());
     button("Done", "check", () => void this.done());
 
     // Room for the ink plus space to keep writing; the pad scrolls inside itself.
@@ -221,7 +223,15 @@ class HandwriteEmbed extends Component {
     }
     this.pad = new Pad(host, this.plugin.padOptions(() => this.changed()));
     this.pad.load(text);
+    // The tray sits at the pad's bottom edge, which can start below the fold.
+    this.el.scrollIntoView({ block: "nearest" });
+    this.plugin.activeEmbed = this;
+    host.addEventListener("pointerdown", () => { this.plugin.activeEmbed = this; }, true);
     this.written = text;
+  }
+
+  padIn(view: MarkdownView): Pad | null {
+    return view.containerEl.contains(this.el) ? this.pad : null;
   }
 
   private changed(): void {
@@ -243,6 +253,7 @@ class HandwriteEmbed extends Component {
   /** Save and tear the pad down (unload, Done). Returns the ink it held. */
   private close(): string | null {
     if (!this.pad) return null;
+    if (this.plugin.activeEmbed === this) this.plugin.activeEmbed = null;
     void this.save();
     const data = this.pad.data();
     this.pad.destroy();
@@ -270,6 +281,7 @@ export default class HandwritePlugin extends Plugin {
   workerUrl: string | null = null;
   /** Embeds currently shown, so theme and setting changes reach them. */
   embeds = new Set<HandwriteEmbed>();
+  activeEmbed: HandwriteEmbed | null = null;
 
   async onload(): Promise<void> {
     this.settings = { ...DEFAULTS, ...((await this.loadData()) as Partial<Settings> | null) };
@@ -279,11 +291,25 @@ export default class HandwritePlugin extends Plugin {
     this.register(() => URL.revokeObjectURL(url));
     if (await probeWorker(url)) this.workerUrl = url;
 
+    addIcon(NOTE_ICON_ID, NOTE_ICON);
+    this.register(() => removeIcon(NOTE_ICON_ID));
     this.registerView(VIEW_TYPE, (leaf) => new HandwriteView(leaf, this));
     this.registerExtensions([EXT], VIEW_TYPE);
 
-    this.addRibbonIcon("pencil", "New handwritten note", () => void this.createNote(true));
+    this.addRibbonIcon(NOTE_ICON_ID, "New handwritten note", () => void this.createNote(true));
     this.addCommand({ id: "new-note", name: "New handwritten note", callback: () => void this.createNote(true) });
+    this.addCommand({
+      id: "previous-tool",
+      name: "Switch to previous tool",
+      checkCallback: (checking) => {
+        const pad = this.activePad();
+        if (!pad) return false;
+        if (!checking) pad.switchToPreviousTool();
+        return true;
+      },
+    });
+    // A Pencil Pro squeeze can run an iPad shortcut that opens this URL.
+    this.registerObsidianProtocolHandler("handwrite-previous-tool", () => this.activePad()?.switchToPreviousTool());
     this.addCommand({
       id: "embed-new-note",
       name: "Insert new handwritten note here",
@@ -331,6 +357,14 @@ export default class HandwritePlugin extends Plugin {
     this.addSettingTab(new HandwriteSettings(this.app, this));
   }
 
+  private activePad(): Pad | null {
+    const ws = this.app.workspace;
+    const view = ws.getActiveViewOfType(HandwriteView);
+    if (view) return view.pad;
+    const md = ws.getActiveViewOfType(MarkdownView);
+    return md && this.activeEmbed ? this.activeEmbed.padIn(md) : null;
+  }
+
   eachView(fn: (v: HandwriteView) => void): void {
     for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
       if (leaf.view instanceof HandwriteView) fn(leaf.view);
@@ -340,7 +374,8 @@ export default class HandwritePlugin extends Plugin {
   async createNote(open: boolean): Promise<TFile> {
     const active = this.app.workspace.getActiveViewOfType(MarkdownView)?.file?.path ?? "";
     const folder = this.app.fileManager.getNewFileParent(active).path;
-    const stamp = moment().format("YYYY-MM-DD HH.mm.ss");
+    const d = new Date(), two = (n: number): string => String(n).padStart(2, "0");
+    const stamp = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())}`;
     const path = normalizePath(`${folder}/Handwritten ${stamp}.${EXT}`);
     const file = await this.app.vault.create(path, "");
     if (open) await this.app.workspace.getLeaf(false).openFile(file);
@@ -382,8 +417,7 @@ export default class HandwritePlugin extends Plugin {
     if (!strokes.length) { new Notice("Handwrite: this note is empty, nothing to export."); return; }
 
     // The current theme's colours, so the images match what the note looks like.
-    const probe = document.body.createDiv();
-    probe.setCssStyles({ color: "var(--text-normal)", backgroundColor: "var(--background-primary)", display: "none" });
+    const probe = document.body.createDiv({ cls: "handwrite-theme-probe" });
     const { color: ink, backgroundColor: paper } = getComputedStyle(probe);
     probe.remove();
 
@@ -412,7 +446,6 @@ export default class HandwritePlugin extends Plugin {
     return {
       ...this.settings,
       workerUrl: this.settings.worker ? this.workerUrl : null,
-      setIcon: (el, name) => setIcon(el, OBSIDIAN_ICONS[name]),
       onChange,
     };
   }
@@ -462,6 +495,16 @@ class HandwriteSettings extends PluginSettingTab {
       .setName("Draw with finger")
       .setDesc("Off: only the pencil draws and one finger scrolls. On: a finger draws too, and two fingers scroll.")
       .addToggle((t) => t.setValue(s.fingerDraws).onChange(async (v) => { s.fingerDraws = v; await this.plugin.saveSettings(); }));
+    new Setting(containerEl)
+      .setName("Finger double-tap")
+      .setDesc("Double-tap the paper with one finger. Available when Draw with finger is off.")
+      .addDropdown((d) => d
+        .addOptions({ previous: "Switch to previous tool", eraser: "Switch between pen and eraser", off: "Off" })
+        .setValue(s.fingerDoubleTap)
+        .onChange(async (v) => {
+          s.fingerDoubleTap = v === "off" || v === "eraser" ? v : "previous";
+          await this.plugin.saveSettings();
+        }));
     new Setting(containerEl)
       .setName("Tap an embedded note to")
       .setDesc("What tapping a handwritten note shown inside a Markdown note does.")

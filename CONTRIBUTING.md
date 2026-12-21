@@ -53,9 +53,11 @@ pointer events ─► engine.ts ──(method calls)──► renderer.ts ─►
 | `src/lasso.ts` | Lasso geometry: which strokes a loop catches, moved and recoloured copies |
 | `src/pinch.ts` | Two-finger pinch to zoom |
 | `src/surface.ts` | Scroll container, zoom, page or infinite canvas, canvas tiles. Creates the renderer |
-| `src/renderer.ts` | All canvas drawing. No DOM access, so it runs in a worker unchanged |
+| `src/zoom-preview.ts` | Temporary ink and paper for zooming, plus paper sizing shared with the scroll container |
+| `src/renderer.ts` | Canvas tiles and overlay, including Pencil hover. No DOM access, so it runs in a worker unchanged |
 | `src/worker.ts` | Worker entry: forwards each message to the renderer |
 | `src/pad.ts` | Engine plus toolbar, menus and zoom control. No Obsidian imports; the test page uses it directly |
+| `src/icons.ts` | The toolbar's own line icons and the pen samples, built as SVG nodes |
 | `src/export.ts` | Renders a note's ink to PNG-ready canvases for "Export to Markdown" |
 | `src/main.ts` | The Obsidian plugin: file view, embeds (preview and in-place editing), export, commands, settings |
 
@@ -70,7 +72,8 @@ Things that are easy to get wrong:
   `begin`, `points` and `end`. Anything that changes strokes must update both.
 - **Renderer calls are one-way.** In worker mode every renderer call becomes a
   `postMessage`. Renderer methods return nothing and take only
-  structured-cloneable arguments.
+  structured-cloneable arguments. The one reply is `fence(n)`: the worker
+  answers once everything sent before it has been drawn.
 - **Live ink and repaints must match pixel for pixel.** Both go through
   `drawSegments`. If they differ, the page visibly jumps when a tile repaints.
 - **Pencil and highlighter strokes are drawn whole.** They are translucent, so
@@ -84,8 +87,19 @@ Things that are easy to get wrong:
   coordinates, so page (0, 0) is not the corner of the scroll area. `surface.ts`
   moves the origin in half-view steps and shifts the tile box and the scroll
   position together, so nothing moves on screen and no tile is repainted.
-- **Pinch lives in `pinch.ts`.** While the fingers move, the page is only
-  scaled with CSS; the real zoom, which repaints tiles, happens once when they lift.
+- **Pinch lives in `pinch.ts`.** A zoom-out can reveal strokes outside the
+  loaded tiles. The preview draws a bounded crop from the engine's strokes,
+  scales it with CSS and refreshes it when the view outgrows the crop or
+  needs more detail. Both views use the same page bounds and dot sizing.
+- **Zoom repaints the tiles once on lift.** In worker mode the preview stays
+  over the page through the two-frame tile refresh, a `fence` reply (sent two
+  worker frames after the last draw) and a further 80 ms, because worker
+  canvases reach the screen outside the page's render loop. Dropping the
+  preview early flashes blank tiles. A 500 ms fallback prevents a stuck preview.
+  A late reply must never dismiss a new pinch.
+- **Tool switching** uses the same action for the toolbar, the default
+  one-finger double-tap, the Obsidian command and the Pencil Pro shortcut.
+  Pencil-tip taps are ordinary drawing input.
 - **The third number per point is a width factor**, fixed when the stroke is
   drawn, so changing the pressure setting never changes saved notes.
 - **No `innerHTML`.** Obsidian's plugin review rejects it. Build elements with DOM calls.
@@ -127,14 +141,15 @@ costs accuracy on small letters and sharp corners.
 
 ## Testing
 
-There is no automated test suite. Use the pages in `test/`, served by
-`npm run serve` (HTTPS, for an iPad) or any static server from the project root.
+After `npm run build`, use the pages in `test/`. The harness works with
+`npm run serve` (HTTPS on an iPad). The plugin stub needs a static server
+from the project root that also serves `dist/handwrite/main.js`.
 
 | Page | Use |
 | --- | --- |
 | `test/harness.html` | The real engine without Obsidian, with switches and a live readout (page fps, samples/s, position steps). Flags: `?worker=0`, `?predict=0`, `?finger=1`, `?dark=1`, `?bg=grid` (any paper name) |
 | `test/wipe.html` | Six worker-painted boxes that must stay coloured |
-| `test/plugin-stub.html` | Loads the built `main.js` against a stand-in Obsidian API. Run `await runPluginTest()` in the console |
+| `test/plugin-stub.html` | On a fresh page run `await runGestureTests()` in the console to check zoom, dots, hover, tool switching and undo, and `await runToolbarTests()` to check the toolbar at wide and narrow widths, its menus and keyboard focus. Use `await runPluginTest()` alone for manual checks |
 | `test/demo.html` | Writes the sample notes used for the README GIFs (`test/demo-ink.js` simulates the pencil). `?auto=1&dark=1&bg=grid`, or `?scene=pressure&cursor=1` (scenes: `pressure`, `erase`, `themes`, `pens`, `lasso`, `canvas`). `node scripts/record-gifs.mjs pens lasso` records only the GIFs named |
 
 Tips:
@@ -145,6 +160,11 @@ Tips:
   `pad.load(pad.data())`, undo and redo. They must match exactly.
 - **Chrome changes antialiasing** after a few `getImageData` calls. Call it four
   times before taking the first snapshot.
+- **Run the stub's suites in a wide window with overlay scrollbars**, as on an
+  iPad. In a visible desktop Chrome, first run
+  `document.head.append(Object.assign(document.createElement("style"), { textContent: "*{scrollbar-width:none}" }))`,
+  or a scrollbar appearing mid-pinch fails the gesture test. The toolbar test
+  needs the note about 1100 px wide or more.
 - **Synthetic events share one timestamp**, so the stabilizer assumes 240 Hz.
   Space simulated points accordingly.
 - **Only a real iPad with Apple Pencil can judge feel and 120 fps.** Say in your

@@ -27,8 +27,19 @@
   cursor: crosshair;
 }
 
-.handwrite-content { position: relative; width: 100%; --handwrite-rule: var(--background-modifier-border); }
+.handwrite-content { position: relative; width: 100%; --handwrite-rule: color-mix(in srgb, var(--background-modifier-border) 90%, #86acd8 10%); }
 .handwrite-tiles { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+/* Outside the scroller so the preview never changes the native scroll range. */
+.handwrite-preview {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--background-primary);
+  z-index: 1;
+}
+.handwrite-preview .handwrite-content { overflow: hidden; }
+.handwrite-preview canvas { position: absolute; top: 0; left: 0; transform-origin: 0 0; max-width: none; }
 /* Each tile's left and width are set inline: the page is a grid of tiles when zoomed. */
 .handwrite-tile { position: absolute; display: block; pointer-events: none; }
 .handwrite-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -58,124 +69,339 @@
   background-size: calc(var(--handwrite-unit) * 25) calc(var(--handwrite-unit) * 25);
 }
 .handwrite-bg-dots .handwrite-content {
-  background-image: radial-gradient(circle, var(--handwrite-rule) 1.2px, transparent 1.6px);
+  background-image: radial-gradient(circle, var(--handwrite-rule) calc(1.2px * var(--handwrite-zoom)), transparent calc(1.6px * var(--handwrite-zoom)));
   background-size: calc(var(--handwrite-unit) * 25) calc(var(--handwrite-unit) * 25);
+}
+
+/* Floating controls are opaque on purpose. A backdrop blur would have to be
+   recomposited every time the ink canvas under it changes, during a stroke. */
+.handwrite-host, .handwrite-embed {
+  --handwrite-face: var(--text-normal);
+  --handwrite-panel: var(--background-primary);
+  --handwrite-accent: #0065da;
+  --handwrite-edge: color-mix(in srgb, var(--text-normal) 14%, transparent);
+  --handwrite-hover: color-mix(in srgb, var(--text-normal) 7%, transparent);
+  --handwrite-active: color-mix(in srgb, var(--handwrite-accent) 12%, transparent);
+  --handwrite-rim: #ffffffeb;
+  --handwrite-depth: 0 1px 4px #19263812, 0 5px 18px #16283d1a;
+}
+:is(.theme-dark, .dark) :is(.handwrite-host, .handwrite-embed) {
+  --handwrite-panel: color-mix(in srgb, var(--background-secondary) 94%, white);
+  --handwrite-accent: #63afff;
+  --handwrite-rim: #ffffff2b;
+  --handwrite-depth: 0 2px 5px #0509144d, 0 6px 18px #05091433;
+}
+.handwrite-host {
+  container: handwrite / inline-size;
+  --handwrite-inset: 16px;
+}
+.handwrite-cluster, .handwrite-zoom, .handwrite-menu {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  padding: 4px;
+  color: var(--handwrite-face);
+  background: var(--handwrite-panel);
+  border-radius: 100px;
+  box-shadow: inset 0 1px 1px var(--handwrite-rim), inset 0 0 0 0.75px var(--handwrite-edge), var(--handwrite-depth);
+  touch-action: manipulation;
+  font: 500 14px/1.25 var(--font-interface, -apple-system, BlinkMacSystemFont, system-ui, sans-serif);
+  letter-spacing: normal;
+  direction: ltr;
+}
+/* Outrank Obsidian's .is-tablet button:not(.clickable-icon) padding without
+   disabling focus rings or changing any of the app's own buttons. */
+.handwrite-host button.handwrite-btn,
+.handwrite-menu button.handwrite-item,
+.handwrite-embed-bar button.handwrite-embed-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  flex: none;
+  min-width: 0;
+  height: 44px;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: none;
+  color: inherit;
+  background: none;
+  font: inherit;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.handwrite-host button.handwrite-btn { width: 44px; }
+.handwrite-host button.handwrite-btn > *,
+.handwrite-menu button.handwrite-item > * { flex-shrink: 0; }
+.handwrite-host .handwrite-icon { display: block; width: 24px; height: 24px; }
+.handwrite-host .handwrite-icon-swap, .handwrite-host .handwrite-icon-dock { width: 22px; height: 22px; }
+.handwrite-host .handwrite-icon-lasso { width: 25px; height: 25px; }
+.handwrite-toolbar .handwrite-icon-tool { width: 26px; height: 26px; }
+/* A tool's tip and the trace beside it take that tool's own ink colour. */
+.handwrite-tip { fill: var(--handwrite-ink, currentColor); }
+.handwrite-mark { stroke: var(--handwrite-ink, currentColor); }
+.handwrite-host button.handwrite-btn:disabled { opacity: 0.3; cursor: default; }
+@media (hover: hover) {
+  .handwrite-host button.handwrite-btn:hover:enabled,
+  .handwrite-menu button.handwrite-item:hover,
+  .handwrite-embed-bar button.handwrite-embed-btn:hover { background-color: var(--handwrite-hover); }
+}
+.handwrite-host button.handwrite-btn:active:enabled,
+.handwrite-host button.handwrite-btn[aria-expanded="true"],
+.handwrite-host button.handwrite-btn.is-on:not(.handwrite-colour),
+.handwrite-menu button.handwrite-item.is-on:not(.handwrite-colour) {
+  color: var(--handwrite-accent);
+  background-color: var(--handwrite-active);
+}
+.handwrite-host button.handwrite-btn:focus-visible,
+.handwrite-menu button.handwrite-item:focus-visible,
+.handwrite-embed-bar button.handwrite-embed-btn:focus-visible {
+  outline: 2px solid var(--handwrite-accent);
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .handwrite-host .handwrite-btn { transition: background-color 140ms ease-out, color 140ms ease-out; }
+  .handwrite-btn .handwrite-icon { transition: transform 140ms ease-out; }
+  .handwrite-btn:active .handwrite-icon { transform: scale(.9); }
 }
 
 .handwrite-toolbar {
   position: absolute;
-  top: 10px;
-  left: 50%;
-  transform: translateX(-50%);
   z-index: 2;
+  inset: auto 10px var(--handwrite-inset);
   display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 4px 8px;
-  border-radius: 999px;
-  background: var(--background-secondary);
-  border: 1px solid var(--background-modifier-border);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
-  touch-action: manipulation;
-  /* In a narrow pane the toolbar scrolls sideways instead of spilling out. */
-  max-width: calc(100% - 16px);
-  box-sizing: border-box;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.handwrite-toolbar::-webkit-scrollbar { display: none; }
-.handwrite-toolbar > * { flex-shrink: 0; }
-
-/* "button" in the selector matters: Obsidian's ".is-tablet button:not(.clickable-icon)"
-   adds 20px side padding on iPad, which squeezed the icons to nothing. This selector
-   is at least as specific, and plugin styles load later, so it wins. */
-.handwrite-toolbar button.handwrite-btn {
-  all: unset;
-  padding: 0;
-  box-sizing: border-box;
-  width: 36px;
-  height: 36px;
-  display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
-  border-radius: 50%;
-  color: var(--text-muted);
-  cursor: pointer;
+  gap: 10px;
+  direction: ltr;
+  pointer-events: none;
 }
-.handwrite-toolbar .handwrite-btn.is-on { background: var(--background-modifier-hover); color: var(--text-normal); }
-.handwrite-toolbar .handwrite-btn:disabled { opacity: 0.3; cursor: default; }
-/* Never let a theme's button padding squeeze the icon, swatch or dot away. */
-.handwrite-btn > * { flex-shrink: 0; }
-.handwrite-sep { width: 1px; height: 20px; margin: 0 4px; background: var(--background-modifier-border); }
-.handwrite-swatch { width: 18px; height: 18px; border-radius: 50%; background: var(--text-normal); }
-.handwrite-btn.is-on .handwrite-swatch { box-shadow: 0 0 0 2px var(--background-secondary), 0 0 0 4px var(--text-muted); }
-.handwrite-dot { border-radius: 50%; background: currentColor; }
-
-/* Menus that open under the toolbar (paper, tool options). */
-.handwrite-menu {
+.handwrite-cluster { min-width: 0; pointer-events: auto; }
+.handwrite-toolbar button.handwrite-btn { flex-shrink: 1; }
+/* The caret points to where the selected tool's options open. */
+.handwrite-toolbar button.handwrite-btn { position: relative; }
+.handwrite-toolbar .has-options::after {
+  content: "";
   position: absolute;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px;
-  border-radius: 12px;
-  background: var(--background-secondary);
-  border: 1px solid var(--background-modifier-border);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
-  touch-action: manipulation;
+  top: 4px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2.75px;
+  border: solid currentColor;
+  border-width: 1.5px 0 0 1.5px;
+  transform: rotate(45deg);
+  opacity: 0.8;
 }
-/* Same reason for "button" in the selector as the toolbar buttons above. */
-.handwrite-menu button.handwrite-item {
-  all: unset;
-  box-sizing: border-box;
-  padding: 8px 12px;
-  border-radius: 8px;
-  color: var(--text-normal);
-  font-size: 14px;
-  white-space: nowrap;
-  cursor: pointer;
+.handwrite-docked-above .handwrite-toolbar .has-options::after { top: auto; bottom: 4px; transform: rotate(225deg); }
+.handwrite-sep { width: 1px; height: 22px; margin: 0 6px; background: var(--handwrite-edge); flex: none; }
+.handwrite-toolbar .handwrite-styles { display: contents; }
+.handwrite-toolbar button.handwrite-width { width: 38px; height: 38px; }
+.handwrite-toolbar button.handwrite-style { gap: 5px; width: 54px; border-radius: 24px; }
+.handwrite-host .handwrite-icon-chevron { width: 13px; height: 13px; color: var(--text-muted); }
+.handwrite-dot, .handwrite-width-preview { display: block; width: 23px; background: currentColor; border-radius: 5px; }
+.handwrite-width-preview { background: var(--handwrite-ink, var(--text-normal)); }
+.handwrite-toolbar button.handwrite-colour { width: 38px; height: 38px; }
+.handwrite-swatch {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background-color: var(--text-normal);
+  box-shadow: inset 0 0 0 1px #18212e0d;
 }
-.handwrite-menu .handwrite-item.is-on { background: var(--background-modifier-hover); font-weight: 600; }
-.handwrite-menu-sep { height: 1px; margin: 4px 0; background: var(--background-modifier-border); }
-
-/* Zoom controls, bottom right, apart from the toolbar. */
+.is-on > .handwrite-swatch { outline: 2px solid var(--handwrite-face); outline-offset: 3px; }
 .handwrite-zoom {
   position: absolute;
-  right: 18px;
-  bottom: 14px;
   z-index: 2;
-  display: flex;
-  align-items: center;
-  padding: 2px 4px;
-  border-radius: 999px;
-  background: var(--background-secondary);
-  border: 1px solid var(--background-modifier-border);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
-  touch-action: manipulation;
+  top: var(--handwrite-inset);
+  right: var(--handwrite-inset);
+  padding: 2px;
 }
-/* "button" in the selector for the same iPad padding reason as the toolbar. */
-.handwrite-zoom button.handwrite-zoom-btn {
-  all: unset;
-  box-sizing: border-box;
-  min-width: 32px;
-  height: 32px;
-  padding: 0 6px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  color: var(--text-muted);
-  font-size: 16px;
+.handwrite-zoom button.handwrite-btn { width: 40px; height: 40px; }
+.handwrite-zoom button.handwrite-zoom-pct {
+  width: 52px;
+  border-radius: 24px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
-  cursor: pointer;
 }
-.handwrite-zoom button.handwrite-zoom-pct { min-width: 52px; font-size: 13px; }
-.handwrite-zoom button.handwrite-zoom-btn:disabled { opacity: 0.3; cursor: default; }
+.handwrite-zoom .handwrite-icon { width: 20px; height: 20px; }
+.handwrite-docked-above .handwrite-toolbar { top: var(--handwrite-inset); bottom: auto; }
+.handwrite-docked-above .handwrite-zoom { top: auto; bottom: var(--handwrite-inset); }
+.handwrite-host:not(.handwrite-docked-above) .handwrite-icon-dock { transform: rotate(180deg); }
+.handwrite-host:not(.handwrite-docked-above) .handwrite-icon-chevron { transform: rotate(180deg); }
+
+/* Respond to the pane, including Split View and Markdown embeds. */
+@container handwrite (min-width: 980px) {
+  .handwrite-toolbar button.handwrite-style { display: none; }
+}
+@container handwrite (max-width: 979px) {
+  .handwrite-toolbar button.handwrite-width,
+  .handwrite-toolbar .handwrite-styles .handwrite-sep,
+  .handwrite-toolbar button.handwrite-pen:not(.handwrite-primary) { display: none; }
+}
+@container handwrite (max-width: 709px) {
+  .handwrite-toolbar .handwrite-styles { display: none; }
+  .handwrite-toolbar .handwrite-style::before {
+    content: "";
+    flex: none;
+    width: 19px;
+    height: 19px;
+    border-radius: 50%;
+    background: var(--handwrite-ink, var(--text-normal));
+  }
+  .handwrite-toolbar .handwrite-width-preview { display: none; }
+}
+@container handwrite (max-width: 569px) {
+  .handwrite-history {
+    position: absolute;
+    bottom: 62px;
+    left: 6px;
+    padding: 2px;
+  }
+  .handwrite-zoom { top: auto; bottom: calc(var(--handwrite-inset) + 62px); }
+  .handwrite-docked-above .handwrite-history { top: 62px; bottom: auto; }
+  .handwrite-docked-above .handwrite-zoom { top: calc(var(--handwrite-inset) + 62px); bottom: auto; }
+  .handwrite-history button.handwrite-btn { width: 40px; height: 40px; }
+}
+@container handwrite (max-width: 449px) {
+  .handwrite-toolbar button.handwrite-pen:not(.is-current) { display: none; }
+  .handwrite-toolbar { gap: 6px; }
+  .handwrite-toolbar .handwrite-sep { margin: 0 3px; }
+}
+@container handwrite (max-width: 354px) {
+  .handwrite-toolbar { inset-inline: 6px; }
+  .handwrite-history { left: 10px; }
+  .handwrite-toolbar .handwrite-icon { width: 21px; }
+  .handwrite-toolbar .handwrite-icon-chevron { width: 11px; }
+  .handwrite-toolbar button.handwrite-style { width: 45px; gap: 3px; }
+}
+
+/* Popovers scroll vertically on short inline pads. Keep selected labels on
+   their original baseline and reserve the checkmark space in every row. */
+.handwrite-host .handwrite-menu {
+  position: absolute;
+  z-index: 3;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 8px;
+  width: 282px;
+  max-width: calc(100% - 16px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 22px;
+}
+.handwrite-menu > * { flex-shrink: 0; }
+.handwrite-heading {
+  display: block;
+  margin: 6px 10px 8px;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--text-normal);
+}
+.handwrite-menu button.handwrite-item {
+  flex: none;
+  height: 44px;
+  justify-content: flex-start;
+  border-radius: 13px;
+  padding: 0 10px;
+  gap: 10px;
+}
+.handwrite-menu-sep { flex: none; height: 1px; margin: 6px; background: var(--handwrite-edge); }
+.handwrite-menu .handwrite-icon { width: 19px; height: 19px; }
+.handwrite-menu .handwrite-icon-check { margin-left: auto; width: 17px; visibility: hidden; }
+.handwrite-menu .is-on .handwrite-icon-check { visibility: visible; }
+.handwrite-menu .handwrite-swash {
+  width: 72px;
+  margin-left: auto;
+  color: var(--text-normal);
+  flex-shrink: 1;
+}
+.handwrite-sample { display: block; width: 100%; }
+.handwrite-swash + .handwrite-icon-check { margin-left: 0; }
+
+.handwrite-menu .handwrite-styles {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.handwrite-menu .handwrite-styles .handwrite-item,
+.handwrite-menu .handwrite-modes .handwrite-item { justify-content: center; padding: 0; }
+.handwrite-menu .handwrite-width { grid-column: span 2; }
+.handwrite-menu .handwrite-sep { grid-column: span 6; width: auto; height: 1px; margin: 6px; }
+.handwrite-papers, .handwrite-sizes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.handwrite-menu :is(.handwrite-papers, .handwrite-sizes) button.handwrite-item {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  justify-items: center;
+  justify-content: stretch;
+  height: 76px;
+  gap: 5px;
+  padding: 8px;
+  font-size: 13px;
+}
+.handwrite-radius {
+  display: block;
+  border-radius: 50%;
+  aspect-ratio: 1;
+  box-shadow: inset 0 0 0 1.5px currentColor;
+}
+.handwrite-host .handwrite-selection { width: 170px; }
+.handwrite-menu button.handwrite-delete { color: var(--text-error, #c93b42); }
+
+/* Miniature paper samples match the pattern in the writing area. */
+.handwrite-host .handwrite-paper-menu { width: 304px; }
+.handwrite-sheet {
+  --handwrite-line: color-mix(in srgb, var(--handwrite-face) 29%, transparent);
+  --handwrite-spacing: 7px;
+  display: block;
+  width: 55px;
+  height: 40px;
+  border-radius: 4px;
+  background-color: var(--background-primary);
+  box-shadow: 0 0 0 1px var(--handwrite-edge), 0 2px 3px #102b510c;
+  background-image: var(--handwrite-ruling, none);
+  background-size: var(--handwrite-spacing) var(--handwrite-spacing);
+}
+.handwrite-bg-narrow > .handwrite-sheet { --handwrite-spacing: 4px; }
+:is(.handwrite-bg-ruled, .handwrite-bg-narrow, .handwrite-bg-margin) > .handwrite-sheet {
+  --handwrite-ruling: linear-gradient(to bottom, transparent calc(100% - 1px), var(--handwrite-line) 0);
+}
+.handwrite-bg-margin > .handwrite-sheet {
+  background-image: linear-gradient(to right, transparent 19%, #e67979 19% 21%, transparent 21%), var(--handwrite-ruling);
+  background-size: 100% 100%, 100% var(--handwrite-spacing);
+}
+.handwrite-bg-grid > .handwrite-sheet {
+  --handwrite-ruling: linear-gradient(to right, transparent calc(100% - 1px), var(--handwrite-line) 0),
+    linear-gradient(to bottom, transparent calc(100% - 1px), var(--handwrite-line) 0);
+}
+.handwrite-bg-dots > .handwrite-sheet {
+  --handwrite-ruling: radial-gradient(circle, var(--handwrite-face) 0.7px, transparent 1px);
+}
+.handwrite-papers .is-on .handwrite-sheet { box-shadow: 0 0 0 2px var(--handwrite-accent); }
+.handwrite-modes { display: grid; grid-template-columns: 2fr 3fr; gap: 4px; }
+.handwrite-menu .handwrite-modes .handwrite-item { gap: 6px; }
+@container handwrite (max-width: 295px) {
+  .handwrite-modes .handwrite-icon { display: none; }
+  .handwrite-menu button.handwrite-item { padding-inline: 6px; }
+  .handwrite-papers .handwrite-sheet { max-width: 100%; }
+}
 
 /* Read-only preview where a pencil note is embedded in a markdown note. */
 .handwrite-embed { position: relative; cursor: pointer; }
-.handwrite-embed canvas { display: block; width: 100%; color: var(--text-normal); }
+.handwrite-embed > canvas { display: block; width: 100%; color: var(--text-normal); }
 
 /* An embed being edited in place: a small bar above a live pad. */
 .handwrite-embed.is-editing { cursor: default; }
@@ -185,13 +411,21 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 28px;
-  padding: 0 10px;
-  font-size: 13px;
+  height: 36px;
+  padding: 0 12px;
+  font: 500 14px var(--font-interface, system-ui);
+  border-radius: 20px;
+}
+.handwrite-embed-bar button.handwrite-embed-btn:last-child {
+  color: var(--handwrite-accent);
+  background: var(--handwrite-active);
 }
 .handwrite-embed-btn svg { width: 16px; height: 16px; }
 .handwrite-embed-pad {
   border: 1px solid var(--background-modifier-border);
-  border-radius: 8px;
+  border-radius: 18px;
   overflow: hidden;
 }
+
+/* Reads the theme's colours for Export to Markdown. */
+.handwrite-theme-probe { display: none; color: var(--text-normal); background-color: var(--background-primary); }

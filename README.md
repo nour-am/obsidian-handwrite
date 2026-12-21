@@ -21,6 +21,8 @@ The plugin works offline and doesn't use an account or collect telemetry.
 ## What it does
 
 - Write with Apple Pencil and scroll with a finger, with palm rejection.
+- Preview the pen or eraser by hovering on supported iPads. Switch back to
+  the previous tool by tapping the toolbar or double-tapping with one finger.
 - Adjust pressure sensitivity and smoothing to suit your handwriting.
 - Write with a fountain pen, ballpoint, brush, pencil or highlighter, in six
   colours and three widths. Each tool remembers its own colour and width.
@@ -77,16 +79,28 @@ The rendering approach and iPad-specific details are documented in
 
 ## Usage
 
-- **New note:** tap the pencil icon in the ribbon, or run **Handwrite: New handwritten note**.
+- **New note:** tap the pen-nib icon in the ribbon, or run **Handwrite: New handwritten note**.
 - **Inside a Markdown note:** run **Handwrite: Insert new handwritten note here**.
 - **Write** with Apple Pencil. **Scroll** with one finger. **Zoom** with two
   fingers, with Ctrl or Cmd and the mouse wheel on desktop, or with the zoom
   control in the corner (tap the percentage to go back to 100%). Zoom is not saved in the note.
-- **Toolbar:** drawing tool, eraser, lasso, colours, widths, undo and redo, and
-  paper. Tap a tool that is already selected to see its options: the pen
-  button lists the five drawing tools, the eraser its sizes and "Erase
-  highlighter only", and the lasso, with strokes selected, Duplicate and
-  Delete. With strokes selected, drag them to move them or tap a colour to recolour them.
+- **Switch tools** by tapping the two arrows beside the lasso, or double-tap
+  the paper with one finger when **Draw with finger** is off. The first switch
+  goes to the eraser. After you select another tool, the switch goes back and
+  forth between the two most recent tools. Pencil-tip taps always leave marks
+  when a drawing tool is selected.
+- **Toolbar:** three floating groups: undo and redo; the five drawing tools,
+  eraser, lasso, widths and colours; and paper. Tap a tool that is already
+  selected to see its options (a small arrow on the selected tool marks
+  this): a pen lists the drawing tools with a sample of
+  each one's ink, the eraser its sizes and "Erase highlighter only", and the
+  lasso, with strokes selected, Duplicate and Delete. With strokes selected,
+  drag them to move them or tap a colour to recolour them.
+- **Narrow panes:** in Split View or an embedded note the toolbar keeps to one
+  row. Widths and colours move into the **Ink and width** button, and the
+  fountain pen, ballpoint and brush share one button.
+- **Move the toolbar** to the top or bottom of the note with the last button,
+  so it stays clear of where you are writing.
 - **Paper menu:** gives the open note its own paper, and switches it between
   **Page** and **Infinite canvas**. Both are saved in the note.
 - **Embedded notes:** tap one inside a Markdown note to write in it there.
@@ -95,6 +109,24 @@ The rendering approach and iPad-specific details are documented in
   Markdown** from a note's file menu. This saves the ink as PNG images (in your
   attachment folder) and a Markdown file beside the note that shows them and
   links back to it. Handwriting is not recognised as text.
+
+### Apple Pencil gestures
+
+On iPads with Pencil hover, hold the tip just above the paper to preview the
+ink colour and width or the eraser's reach.
+
+Obsidian [doesn't pass barrel double-taps or squeezes to plugins](https://forum.obsidian.md/t/expose-apple-pencil-double-tap-native-pencil-interactions-to-mobile-plugins/118705).
+For **Apple Pencil Pro**, you can use [a squeeze shortcut](https://support.apple.com/guide/shortcuts/apdbe445a3a2/ios)
+to switch tools in the active note or the last pad you edited in the active Markdown note.
+
+1. In Shortcuts, create a shortcut with an **Open URLs** action that opens
+   `obsidian://handwrite-previous-tool`.
+2. In iPad **Settings → Apple Pencil → Squeeze → Shortcut**, select it.
+
+This iPad setting applies across apps and can open Obsidian from another app.
+You can also assign a hotkey to **Handwrite: Switch to previous tool**.
+
+### Settings
 
 | Setting | What it does |
 | --- | --- |
@@ -105,6 +137,7 @@ The rendering approach and iPad-specific details are documented in
 | Draw in a background worker | Can improve drawing responsiveness on iPad. Turn it off if ink disappears; applies to notes opened afterwards |
 | Stroke prediction | Draws slightly ahead of the pencil to reduce visible lag. Turn it off if stroke ends look wobbly |
 | Draw with finger | Lets a finger draw too. Two fingers scroll |
+| Finger double-tap | Switch to the previous tool (default), toggle pen and eraser, or turn the gesture off. Requires **Draw with finger** to be off |
 | Tap an embedded note to | Edit it in place (the default), or open it in its own tab |
 
 Handwrite is built for iPad with Apple Pencil. It also loads on desktop and on

@@ -11,4 +11,15 @@ self.onmessage = (e: MessageEvent<{ m: string; a: unknown[] }>) => {
     return;
   }
   renderer[e.data.m](...e.data.a);
+  // Messages run in order, so everything sent before the fence has been drawn,
+  // but WebKit may not have published the canvases to the page yet (seen in
+  // the iPad simulator: ink vanished for a frame after a zoom to 400%). Wait
+  // two rendering turns here before the page starts counting its own frames.
+  // This only delays the zoom reply, never live ink.
+  if (e.data.m === "fence") {
+    const fence = e.data.a[0];
+    const reply = () => (self as unknown as Worker).postMessage({ fence });
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => requestAnimationFrame(reply));
+    else setTimeout(reply, 0);
+  }
 };

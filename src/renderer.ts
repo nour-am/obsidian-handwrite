@@ -61,7 +61,8 @@ export class Renderer {
 
   private sizeOverlay(): void {
     const w = Math.round(this.v.viewW * this.v.dpr), h = Math.round(this.v.viewH * this.v.dpr);
-    if (this.overlay!.width !== w || this.overlay!.height !== h) { this.overlay!.width = w; this.overlay!.height = h; }
+    if (this.overlay!.width === w && this.overlay!.height === h) return;
+    this.overlay!.width = w; this.overlay!.height = h;
     this.dx1 = -1; this.dx0 = 0;
   }
 
@@ -85,6 +86,9 @@ export class Renderer {
     t.canvas.width = t.canvas.height = 0;
     this.tiles.delete(id);
   }
+
+  /** Does nothing here; in a worker the reply tells the page that every earlier call has been drawn. */
+  fence(_n: number): void { /* see worker.ts */ }
 
   destroy(): void {
     // Zero-size canvases so iOS releases their memory immediately.
@@ -188,18 +192,25 @@ export class Renderer {
     this.byId.set(s.id, s);
   }
 
-  /** Eraser cursor; r = 0 hides it. */
-  eraser(x: number, y: number, r: number, ox: number, oy: number): void {
+  /** Eraser ring (null) or pen hover preview in the current colour. Zero hides it. */
+  cursor(x: number, y: number, r: number, color: string | null, ox: number, oy: number): void {
     const o = this.octx;
     if (!o) return;
-    this.aim(ox, oy);
-    this.clearOverlay();
+    this.clearOverlay(); // use the previous transform, even after a scroll or zoom
     if (!r) return;
-    o.lineWidth = 1 / this.v.scale;
-    o.strokeStyle = this.v.ink;
+    this.aim(ox, oy);
     o.beginPath();
     o.arc(x, y, r, 0, Math.PI * 2);
-    o.stroke();
+    if (color === null) {
+      o.lineWidth = 1 / this.v.scale;
+      o.strokeStyle = this.v.ink;
+      o.stroke();
+    } else {
+      o.globalAlpha = 0.5;
+      o.fillStyle = color || this.v.ink;
+      o.fill();
+      o.globalAlpha = 1;
+    }
     const pad = r + 2 / this.v.scale;
     this.dx0 = x - pad; this.dy0 = y - pad; this.dx1 = x + pad; this.dy1 = y + pad;
   }

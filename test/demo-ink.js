@@ -269,7 +269,7 @@ function eraseScene() {
 
 // Picks a drawing tool from the pen button's menu, as a user does (tap the selected pen, then an entry).
 function pickPen(name) {
-  act(() => root.querySelector(".handwrite-toolbar .handwrite-btn").click());
+  act(() => root.querySelector(".handwrite-pen.is-on").click());
   hold(12);
   act(() => menuItem(name).click());
   hold(4);

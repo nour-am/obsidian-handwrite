@@ -1,6 +1,7 @@
 // A drawing pad = engine + a small floating toolbar. No Obsidian imports here,
 // so the same code runs in the plain-browser test page.
 
+import { icon, sample } from "./icons";
 import { ERASER_SIZES, Engine, EngineOptions, Pen, isPen } from "./engine";
 
 /** Paper templates. All are plain CSS backgrounds, so none costs anything to draw on or scroll. */
@@ -11,44 +12,31 @@ export type Background = keyof typeof BACKGROUNDS;
 const isBackground = (b: string | null): b is Background => b !== null && b in BACKGROUNDS;
 export interface PadOptions extends EngineOptions {
   background: Background;
-  /** Draws a named toolbar icon into `el` (Obsidian passes its `setIcon`). Falls back to built-in SVGs. */
-  setIcon?: (el: HTMLElement, name: IconName) => void;
+  /** One finger on the paper, only while fingers aren't drawing. */
+  fingerDoubleTap?: "previous" | "eraser" | "off";
 }
-
-export type IconName = Pen | "eraser" | "lasso" | "undo" | "redo" | "paper";
 
 const PENS: Record<Pen, string> = { pen: "Pen", ball: "Ballpoint", brush: "Brush", pencil: "Pencil", marker: "Highlighter" };
 const ERASERS = ["Small", "Medium", "Large"];
 
-const COLORS = ["", "#e03131", "#1971c2", "#2f9e44", "#f08c00", "#ffd43b"];
+const COLORS = [
+  ["Default ink", ""], ["Red", "#e03131"], ["Blue", "#1971c2"],
+  ["Green", "#2f9e44"], ["Orange", "#f08c00"], ["Yellow", "#ffd43b"],
+];
 const SIZES = [1.6, 2.6, 4.5];
+const PAPER_NAMES: Record<Background, string> = { ...BACKGROUNDS, narrow: "Narrow", margin: "Margin" };
 
-// Path data for the built-in icons (Lucide, same as Obsidian's).
-const ICONS: Record<IconName, string[]> = {
-  pen: ["M12 20h9", "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"],
-  ball: ["M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"],
-  brush: ["m9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08", "M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z"],
-  pencil: ["M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z", "m15 5 4 4"],
-  marker: ["m9 11-6 6v3h9l3-3", "m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"],
-  lasso: ["M7 22a5 5 0 0 1-2-4", "M3.3 14A6.8 6.8 0 0 1 2 10c0-4.4 4.5-8 10-8s10 3.6 10 8-4.5 8-10 8a12 12 0 0 1-5-1", "M5 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"],
-  eraser: ["m7 21-4.3-4.3a1 1 0 0 1 0-1.4l9.6-9.6a2 2 0 0 1 2.8 0l5.2 5.2a2 2 0 0 1 0 2.8L13 21", "M22 21H7", "m5 11 9 9"],
-  undo: ["M9 14 4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 0 11H11"],
-  redo: ["m15 14 5-5-5-5", "M20 9H9.5a5.5 5.5 0 0 0 0 11H13"],
-  paper: ["M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z", "M14 2v4a2 2 0 0 0 2 2h4", "M8 13h8", "M8 17h8"],
-};
+function span(parent: HTMLElement, cls: string, text = ""): HTMLSpanElement {
+  const el = parent.appendChild(parent.ownerDocument.createElement("span"));
+  el.className = cls;
+  el.textContent = text;
+  return el;
+}
 
-// Built with DOM calls, not innerHTML: Obsidian sanitises HTML strings and its
-// plugin guidelines reject innerHTML, and an SVG string there can end up empty.
-function builtinIcon(el: HTMLElement, name: IconName): void {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  const attrs: Record<string, string> = {
-    viewBox: "0 0 24 24", width: "20", height: "20", fill: "none", stroke: "currentColor",
-    "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round",
-  };
-  for (const k in attrs) svg.setAttribute(k, attrs[k]);
-  for (const d of ICONS[name]) svg.appendChild(document.createElementNS(ns, "path")).setAttribute("d", d);
-  el.appendChild(svg);
+function pressed(b: HTMLButtonElement, on: boolean): void {
+  if (b.getAttribute("aria-pressed") === String(on)) return;
+  b.classList.toggle("is-on", on);
+  b.setAttribute("aria-pressed", String(on));
 }
 
 /** Stops for the zoom buttons. */
@@ -58,13 +46,19 @@ export class Pad {
   readonly engine: Engine;
   private bar: HTMLDivElement;
   private refreshers: (() => void)[] = [];
+  private syncHistory!: () => void;
 
   constructor(private host: HTMLElement, private opts: PadOptions) {
     const onChange = opts.onChange;
-    this.engine = new Engine(host, { ...opts, onChange: () => { this.sync(); onChange?.(); }, onSelect: () => this.onSelect(), onZoom: () => this.syncZoom() });
-    this.bar = host.appendChild(document.createElement("div"));
+    this.engine = new Engine(host, { ...opts, onChange: () => { this.syncHistory(); onChange?.(); }, onSelect: () => this.onSelect(), onZoom: () => this.syncZoom() });
+    this.bar = host.appendChild(host.ownerDocument.createElement("div"));
     this.bar.className = "handwrite-toolbar";
-    host.addEventListener("pointerdown", this.onOutside, true);
+    this.bar.setAttribute("role", "group");
+    this.bar.setAttribute("aria-label", "Drawing tools");
+    host.addEventListener("keydown", this.onKey);
+    for (const type of ["touchstart", "touchmove", "touchend", "touchcancel"] as const) {
+      this.engine.surface.scroller.addEventListener(type, this.onFingerTap, { passive: true });
+    }
     this.build();
     this.buildZoom();
     this.setOptions(opts);
@@ -88,34 +82,29 @@ export class Pad {
   /** Zoom (0.5 to 4) around a point in client px, or the view's centre. View state only. */
   setZoom(z: number, focalX?: number, focalY?: number): void { this.engine.setZoom(z, focalX, focalY); }
 
-  // ---- zoom pill -------------------------------------------------------------
+  // ---- paper and zoom -------------------------------------------------------------
 
   private zoomOut: HTMLButtonElement | null = null;
   private zoomIn: HTMLButtonElement | null = null;
   private zoomPct: HTMLButtonElement | null = null;
 
   private buildZoom(): void {
-    const box = this.host.appendChild(document.createElement("div"));
+    const box = this.host.appendChild(this.host.ownerDocument.createElement("div"));
     box.className = "handwrite-zoom";
-    const btn = (text: string, label: string, onTap: () => void): HTMLButtonElement => {
-      const b = box.appendChild(document.createElement("button"));
-      b.className = "handwrite-zoom-btn";
-      b.textContent = text;
-      b.setAttribute("aria-label", label);
-      b.addEventListener("click", onTap);
-      return b;
-    };
-    // Step to the next stop past the current zoom (Ctrl+wheel leaves it between stops).
-    this.zoomOut = btn("\u2212", "Zoom out", () => {
+    // A pinch or wheel event can leave the zoom between stops.
+    this.zoomOut = this.control(box, "Zoom out", () => {
       const z = this.engine.zoom;
       this.setZoom([...ZOOM_STEPS].reverse().find((s) => s < z - 1e-3) ?? z);
     });
-    this.zoomPct = btn("100%", "Reset zoom", () => this.setZoom(1));
+    icon(this.zoomOut, "minus");
+    this.zoomPct = this.control(box, "Reset zoom", () => this.setZoom(1));
     this.zoomPct.classList.add("handwrite-zoom-pct");
-    this.zoomIn = btn("+", "Zoom in", () => {
+    this.zoomIn = this.control(box, "Zoom in", () => {
       const z = this.engine.zoom;
       this.setZoom(ZOOM_STEPS.find((s) => s > z + 1e-3) ?? z);
     });
+    icon(this.zoomIn, "plus");
+    for (const b of [this.zoomOut, this.zoomPct, this.zoomIn]) b.classList.add("handwrite-zoom-btn");
     this.syncZoom();
   }
 
@@ -126,78 +115,176 @@ export class Pad {
     if (this.zoomIn) this.zoomIn.disabled = z >= ZOOM_STEPS[ZOOM_STEPS.length - 1] - 1e-3;
   }
 
-  load(data: string): void { this.engine.load(data); this.applyBackground(); this.sync(); }
+  load(data: string): void { this.closeMenu(); this.engine.load(data); this.applyBackground(); this.sync(); }
   data(): string { return this.engine.data(); }
   refreshTheme(): void { this.engine.surface.refreshTheme(); }
 
+  switchToPreviousTool(): void {
+    this.closeMenu();
+    this.engine.switchToPreviousTool();
+    this.sync();
+  }
+
+  // Pencil taps on the paper are ink (e.g. punctuation). Use a finger for
+  // double-tap, rejecting drags, multi-touch, palm contacts and cancelled pans.
+  private tapStart: TouchEvent | null = null;
+  private lastTap: TouchEvent | null = null;
+  private onFingerTap = (e: TouchEvent): void => {
+    if (!this.tapStart && e.type !== "touchstart") return;
+    const t = e.changedTouches[0];
+    if (this.opts.fingerDraws || this.opts.fingerDoubleTap === "off" || this.engine.penBusy
+        || e.type === "touchcancel" || e.touches.length > 1 || e.changedTouches.length !== 1
+        || (t as Touch & { touchType?: string }).touchType === "stylus") {
+      this.tapStart = this.lastTap = null;
+      return;
+    }
+    if (e.type === "touchstart") { this.tapStart = e; return; }
+    const start = this.tapStart!;
+    const distance = (p: Touch) => Math.hypot(t.clientX - p.clientX, t.clientY - p.clientY);
+    if (e.timeStamp - start.timeStamp > 250 || distance(start.changedTouches[0]) > 10) {
+      this.tapStart = this.lastTap = null;
+      return;
+    }
+    if (e.type !== "touchend") return;
+    this.tapStart = null;
+    const last = this.lastTap;
+    if (!last || e.timeStamp - last.timeStamp > 350 || distance(last.changedTouches[0]) > 32) {
+      this.lastTap = e;
+      return;
+    }
+    this.lastTap = null;
+    if (this.opts.fingerDoubleTap === "eraser") {
+      this.closeMenu();
+      this.engine.tool = this.engine.tool === "eraser" ? this.engine.pen : "eraser";
+      this.sync();
+    } else this.switchToPreviousTool();
+  };
+
   destroy(): void {
     this.closeMenu();
-    this.host.removeEventListener("pointerdown", this.onOutside, true);
+    this.host.removeEventListener("keydown", this.onKey);
+    this.host.classList.remove("handwrite-docked-above");
     this.engine.destroy();
     for (const b in BACKGROUNDS) this.host.classList.remove("handwrite-bg-" + b);
   }
 
-  // ---- pop-up menus under the toolbar --------------------------------------
+  // ---- popovers ------------------------------------------------------------
 
   private menu: HTMLDivElement | null = null;
   private menuFor: HTMLElement | null = null;
+  private menuObserver: ResizeObserver | null = null;
 
-  /** Open a menu under `anchor`, or close it if it is the one already open. */
   private toggleMenu(anchor: HTMLElement, fill: (box: HTMLDivElement) => void): void {
     const same = this.menuFor === anchor;
     this.closeMenu();
     if (same) return;
-    const box = this.host.appendChild(document.createElement("div"));
+    const box = this.host.appendChild(this.host.ownerDocument.createElement("div"));
     box.className = "handwrite-menu";
+    box.setAttribute("role", "group");
+    box.setAttribute("aria-label", anchor.getAttribute("aria-label")!);
     fill(box);
-    const a = anchor.getBoundingClientRect(), h = this.host.getBoundingClientRect();
-    const half = box.offsetWidth / 2;
-    const mid = Math.min(Math.max(a.left + a.width / 2 - h.left, half + 8), h.width - half - 8);
-    box.style.left = mid - half + "px";
-    box.style.top = a.bottom - h.top + 10 + "px";
     this.menu = box;
     this.menuFor = anchor;
+    anchor.setAttribute("aria-expanded", "true");
+    // Only track the viewport while a popover is open. Rotation or a split
+    // view resize can hide its anchor or move it to a different column.
+    const position = (): void => {
+      if (box !== this.menu) return;
+      if (!anchor.offsetWidth) { this.closeMenu(); return; }
+      const h = this.host.getBoundingClientRect(), a = anchor.getBoundingClientRect();
+      const left = a.left - h.left + (a.width - box.offsetWidth) / 2;
+      box.style.left = Math.max(8, Math.min(left, this.host.clientWidth - box.offsetWidth - 8)) + "px";
+      const edge = anchor.closest(".handwrite-cluster")?.getBoundingClientRect() ?? a;
+      const above = edge.top > h.top + h.height / 2;
+      const gap = (above ? h.bottom - edge.top : edge.bottom - h.top) + 8;
+      box.style[above ? "bottom" : "top"] = gap + "px";
+      box.style.maxHeight = Math.max(0, this.host.clientHeight - gap - 8) + "px";
+    };
+    position();
+    if (!this.menu) return;
+    this.menuObserver = new ResizeObserver(position);
+    this.menuObserver.observe(this.host);
+    this.host.ownerDocument.addEventListener("pointerdown", this.onOutside, true);
+    if (anchor.matches(":focus-visible")) {
+      const current = box.querySelector<HTMLButtonElement>(".is-on") ?? box.querySelector("button");
+      current?.focus({ preventScroll: true });
+    }
   }
 
   private closeMenu(): void {
-    this.menu?.remove();
+    if (!this.menu) return;
+    this.menuObserver?.disconnect();
+    this.menuObserver = null;
+    this.host.ownerDocument.removeEventListener("pointerdown", this.onOutside, true);
+    this.menuFor?.setAttribute("aria-expanded", "false");
+    this.menu.remove();
     this.menu = this.menuFor = null;
   }
 
-  /** A row in a menu. Tapping it runs `onTap` and closes the menu. */
-  private item(box: HTMLElement, label: string, on: boolean, onTap: () => void): HTMLButtonElement {
-    const b = box.appendChild(document.createElement("button"));
-    b.className = "handwrite-item";
-    b.textContent = label;
-    b.classList.toggle("is-on", on);
-    b.addEventListener("click", () => { onTap(); this.closeMenu(); this.sync(); });
-    return b;
-  }
+  private onKey = (e: KeyboardEvent): void => {
+    if (e.key !== "Escape" || !this.menu) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const anchor = this.menuFor;
+    this.closeMenu();
+    anchor?.focus({ preventScroll: true });
+  };
 
-  // Touching the page (to write, say) dismisses an open menu. Runs in the
-  // capture phase, so the menu is gone before the stroke starts.
+  // Dismiss in capture, before the first point of a stroke is handed to the engine.
   private onOutside = (e: PointerEvent): void => {
     const t = e.target as Node;
     if (this.menu && !this.menu.contains(t) && !this.menuFor?.contains(t)) this.closeMenu();
   };
 
+  private item(box: HTMLElement, label: string, on: boolean | null, onTap: () => void): HTMLButtonElement {
+    const b = this.control(box, label, () => {
+      const anchor = this.menuFor;
+      const keyboard = b.matches(":focus-visible");
+      this.closeMenu();
+      onTap();
+      if (keyboard && anchor) {
+        // Choosing a different pen can replace the anchor in a compact tray.
+        if (anchor.classList.contains("handwrite-pen")) this.sync();
+        const target = anchor.offsetWidth ? anchor : this.bar.querySelector<HTMLButtonElement>(".handwrite-pen.is-current");
+        target?.focus({ preventScroll: true });
+      }
+    });
+    b.className = "handwrite-item";
+    if (on !== null) pressed(b, on);
+    return b;
+  }
+
   private paperMenu = (box: HTMLDivElement): void => {
     const e = this.engine, own = isBackground(e.background) ? e.background : null;
     const pick = (bg: Background | null): void => { e.setBackground(bg); this.applyBackground(); };
-    this.item(box, "Default (" + BACKGROUNDS[this.opts.background] + ")", own === null, () => pick(null));
-    for (const b in BACKGROUNDS) this.item(box, BACKGROUNDS[b as Background], own === b, () => pick(b as Background));
-    box.appendChild(document.createElement("div")).className = "handwrite-menu-sep";
-    // Picking a canvas stores it in the note, so it no longer follows the default.
-    const mode = e.canvasMode;
-    this.item(box, "Page", mode === "page", () => e.setCanvas("page"));
-    this.item(box, "Infinite canvas", mode === "infinite", () => e.setCanvas("infinite"));
+    box.classList.add("handwrite-paper-menu");
+    span(box, "handwrite-heading", "Paper");
+    const grid = span(box, "handwrite-papers");
+    for (const bg of Object.keys(BACKGROUNDS) as Background[]) {
+      const b = this.item(grid, BACKGROUNDS[bg], own === bg, () => pick(bg));
+      b.classList.add("handwrite-bg-" + bg);
+      span(b, "handwrite-sheet");
+      span(b, "handwrite-caption", PAPER_NAMES[bg]);
+    }
+    const label = "Default (" + BACKGROUNDS[this.opts.background] + ")";
+    const reset = this.item(box, label, own === null, () => pick(null));
+    span(reset, "handwrite-caption", label);
+    icon(reset, "check");
+    span(box, "handwrite-menu-sep");
+    span(box, "handwrite-heading", "Canvas");
+    const modes = span(box, "handwrite-modes");
+    for (const mode of ["page", "infinite"] as const) {
+      const name = mode === "page" ? "Page" : "Infinite canvas";
+      const b = this.item(modes, name, e.canvasMode === mode, () => e.setCanvas(mode));
+      icon(b, mode);
+      span(b, "handwrite-caption", name);
+    }
   };
 
   private sync(): void { for (const f of this.refreshers) f(); }
 
   private lassoBtn: HTMLButtonElement | null = null;
 
-  /** A fresh selection brings up its menu beside the lasso button; losing it closes the menu. */
   private onSelect(): void {
     const b = this.lassoBtn;
     if (!b) return;
@@ -208,91 +295,169 @@ export class Pad {
 
   private penMenu = (box: HTMLDivElement): void => {
     const e = this.engine;
-    for (const p in PENS) this.item(box, PENS[p as Pen], e.pen === p, () => { e.tool = p as Pen; });
+    span(box, "handwrite-heading", "Writing tools");
+    for (const p of Object.keys(PENS) as Pen[]) {
+      const b = this.item(box, PENS[p], e.pen === p, () => { e.tool = p; });
+      icon(b, p, false);
+      span(b, "handwrite-caption", PENS[p]);
+      const swash = span(b, "handwrite-swash");
+      if (e.styles[p].color) {
+        b.style.setProperty("--handwrite-ink", e.styles[p].color);
+        swash.style.color = e.styles[p].color;
+      }
+      sample(swash, p, e.styles[p].size);
+      icon(b, "check");
+    }
   };
 
   private eraserMenu = (box: HTMLDivElement): void => {
     const e = this.engine;
-    ERASER_SIZES.forEach((r, i) => this.item(box, ERASERS[i], e.eraserSize === r, () => { e.eraserSize = r; }));
-    this.item(box, "Erase highlighter only", e.eraseMarkerOnly, () => { e.eraseMarkerOnly = !e.eraseMarkerOnly; });
+    span(box, "handwrite-heading", "Eraser size");
+    const sizes = span(box, "handwrite-sizes");
+    ERASER_SIZES.forEach((r, i) => {
+      const b = this.item(sizes, ERASERS[i], e.eraserSize === r, () => { e.eraserSize = r; });
+      span(b, "handwrite-radius").style.width = r * 1.6 + "px";
+      span(b, "handwrite-caption", ERASERS[i]);
+    });
+    span(box, "handwrite-menu-sep");
+    const label = "Erase highlighter only";
+    const b = this.item(box, label, e.eraseMarkerOnly, () => { e.eraseMarkerOnly = !e.eraseMarkerOnly; });
+    span(b, "handwrite-caption", label);
+    icon(b, "check");
   };
 
   private selectionMenu = (box: HTMLDivElement): void => {
     const e = this.engine;
-    this.item(box, "Duplicate", false, () => e.duplicateSelection());
-    this.item(box, "Delete", false, () => e.deleteSelection());
+    box.classList.add("handwrite-selection");
+    const copy = this.item(box, "Duplicate", null, () => e.duplicateSelection());
+    icon(copy, "duplicate");
+    span(copy, "handwrite-caption", "Duplicate");
+    const del = this.item(box, "Delete", null, () => e.deleteSelection());
+    del.classList.add("handwrite-delete");
+    icon(del, "delete");
+    span(del, "handwrite-caption", "Delete");
   };
 
-  /** Select a tool, or open its menu if it is already selected. */
-  private toolTap(b: HTMLElement, on: boolean, select: () => void, menu: ((box: HTMLDivElement) => void) | null): void {
-    if (on && menu) this.toggleMenu(b, menu);
-    else { this.closeMenu(); select(); }
-  }
+  // ---- drawing tray --------------------------------------------------------
 
-  private icon(name: IconName): (b: HTMLElement) => void {
-    return (b) => {
-      this.opts.setIcon?.(b, name);
-      if (!b.firstChild) builtinIcon(b, name); // host icon set lacks this name
-    };
-  }
-
-  private inner(className: string): (b: HTMLElement) => void {
-    return (b) => { b.appendChild(document.createElement("span")).className = className; };
-  }
-
-  private button(label: string, fill: (b: HTMLElement) => void, onTap: () => void, isOn?: () => boolean, isDisabled?: () => boolean): HTMLButtonElement {
-    const b = this.bar.appendChild(document.createElement("button"));
+  private control(parent: HTMLElement, label: string, onTap: () => void): HTMLButtonElement {
+    const b = parent.appendChild(parent.ownerDocument.createElement("button"));
+    b.type = "button";
     b.className = "handwrite-btn";
     b.setAttribute("aria-label", label);
-    fill(b);
-    b.addEventListener("click", () => { onTap(); this.sync(); });
-    this.refreshers.push(() => {
-      if (isOn) b.classList.toggle("is-on", isOn());
-      if (isDisabled) b.disabled = isDisabled();
+    b.title = label;
+    b.addEventListener("click", () => {
+      if (this.menu && !this.menu.contains(b) && this.menuFor !== b) this.closeMenu();
+      onTap();
+      this.sync();
     });
     return b;
   }
 
-  private sep(): void { this.bar.appendChild(document.createElement("span")).className = "handwrite-sep"; }
-
   private build(): void {
     const e = this.engine;
-    // One button for all drawing tools, showing the current one's icon.
-    let shown: Pen | null = null;
-    const pen = this.button("Pen", () => {},
-      () => this.toolTap(pen, isPen(e.tool), () => { e.tool = e.pen; }, this.penMenu), () => isPen(e.tool));
+    const history = span(this.bar, "handwrite-cluster handwrite-history");
+    const undo = this.control(history, "Undo", () => e.undo());
+    const redo = this.control(history, "Redo", () => e.redo());
+    icon(undo, "undo");
+    icon(redo, "redo");
+    this.syncHistory = () => {
+      if (undo.disabled === e.canUndo) undo.disabled = !e.canUndo;
+      if (redo.disabled === e.canRedo) redo.disabled = !e.canRedo;
+    };
+    this.refreshers.push(this.syncHistory);
+    const tray = span(this.bar, "handwrite-cluster handwrite-tools");
+    // A compact tray has one shared spot for the fountain pen, ballpoint
+    // and brush. Keep that choice when switching to the highlighter.
+    let nib: Pen = "pen";
     this.refreshers.push(() => {
-      if (shown === e.pen) return;
-      shown = e.pen;
-      pen.replaceChildren();
-      this.icon(e.pen)(pen);
-      pen.setAttribute("aria-label", PENS[e.pen]);
+      if (e.pen !== "pencil" && e.pen !== "marker") nib = e.pen;
     });
-    const eraser = this.button("Eraser", this.icon("eraser"),
-      () => this.toolTap(eraser, e.tool === "eraser", () => { e.tool = "eraser"; }, this.eraserMenu), () => e.tool === "eraser");
-    const lasso = this.lassoBtn = this.button("Lasso", this.icon("lasso"),
-      () => this.toolTap(lasso, e.tool === "lasso", () => { e.tool = "lasso"; }, e.hasSelection ? this.selectionMenu : null),
-      () => e.tool === "lasso");
-    this.sep();
-    for (const c of COLORS) {
-      const b = this.button(c ? "Colour " + c : "Default ink", this.inner("handwrite-swatch"), () => {
-        if (e.tool === "lasso" && e.hasSelection) { e.recolorSelection(c); return; }
-        e.color = c; e.tool = e.pen;
-      }, () => isPen(e.tool) && e.color === c);
-      if (c) (b.firstElementChild as HTMLElement).style.background = c;
+    const tools = [...(Object.keys(PENS) as Pen[]), "eraser", "lasso"] as const;
+    for (const tool of tools) {
+      const label = tool === "lasso" ? "Lasso" : tool === "eraser" ? "Eraser" : PENS[tool];
+      const b = this.control(tray, label, () => {
+        if (e.tool !== tool) { e.tool = tool; return; }
+        if (tool === "lasso" && !e.hasSelection) return;
+        this.toggleMenu(b, tool === "lasso" ? this.selectionMenu : tool === "eraser" ? this.eraserMenu : this.penMenu);
+      });
+      b.setAttribute("aria-expanded", "false");
+      icon(b, tool);
+      if (tool === "lasso") this.lassoBtn = b;
+      if (isPen(tool)) b.classList.add("handwrite-pen");
+      this.refreshers.push(() => {
+        // The icon's tip and trace show the colour this tool will write in.
+        if (isPen(tool) && b.style.getPropertyValue("--handwrite-ink") !== e.styles[tool].color) {
+          b.style.setProperty("--handwrite-ink", e.styles[tool].color);
+        }
+        pressed(b, e.tool === tool);
+        // A caret on the selected tool says a second tap opens its options.
+        b.classList.toggle("has-options", e.tool === tool && (tool !== "lasso" || e.hasSelection));
+        if (isPen(tool)) {
+          b.classList.toggle("is-current", e.pen === tool);
+          b.classList.toggle("handwrite-primary", tool === nib || tool === "pencil" || tool === "marker");
+        }
+      });
     }
-    this.sep();
-    for (const s of SIZES) {
-      const b = this.button("Width " + s, this.inner("handwrite-dot"),
-        () => { e.size = s; e.tool = e.pen; }, () => isPen(e.tool) && e.size === s);
-      const d = b.firstElementChild as HTMLElement;
-      d.style.width = d.style.height = 3 + s * 2.4 + "px";
-    }
-    this.sep();
-    this.button("Undo", this.icon("undo"), () => e.undo(), undefined, () => !e.canUndo);
-    this.button("Redo", this.icon("redo"), () => e.redo(), undefined, () => !e.canRedo);
-    this.sep();
-    const paper = this.button("Paper and canvas", this.icon("paper"), () => this.toggleMenu(paper, this.paperMenu));
+    icon(this.control(tray, "Switch to previous tool", () => this.switchToPreviousTool()), "swap");
+    span(tray, "handwrite-sep");
+    const style = this.control(tray, "Ink and width", () => this.toggleMenu(style, (box) => {
+      span(box, "handwrite-heading", e.hasSelection ? "Recolour selection" : "Ink and width");
+      this.buildStyles(box, false);
+    }));
+    style.classList.add("handwrite-style");
+    style.setAttribute("aria-expanded", "false");
+    const line = span(style, "handwrite-width-preview");
+    icon(style, "chevron");
+    this.refreshers.push(() => {
+      if (style.style.getPropertyValue("--handwrite-ink") !== e.color) style.style.setProperty("--handwrite-ink", e.color);
+      if (line.style.height !== e.size + "px") line.style.height = e.size + "px";
+    });
+    this.buildStyles(tray, true);
+
+    const layout = span(this.bar, "handwrite-cluster handwrite-layout");
+    const paper = this.control(layout, "Paper and canvas", () => this.toggleMenu(paper, this.paperMenu));
+    paper.setAttribute("aria-expanded", "false");
+    icon(paper, "paper");
+    const dock = this.control(layout, "Move toolbar to top", () => {
+      const above = this.host.classList.toggle("handwrite-docked-above");
+      dock.title = above ? "Move toolbar to bottom" : "Move toolbar to top";
+      dock.setAttribute("aria-label", dock.title);
+    });
+    icon(dock, "dock");
     this.sync();
+  }
+
+  /** The same controls appear in a popover when the pane can't fit the full tray. */
+  private buildStyles(parent: HTMLElement, inline: boolean): void {
+    const e = this.engine;
+    const group = span(parent, "handwrite-styles");
+    const button = (label: string, on: () => boolean, tap: () => void): HTMLButtonElement => {
+      if (!inline) return this.item(group, label, on(), tap);
+      const b = this.control(group, label, tap);
+      this.refreshers.push(() => pressed(b, on()));
+      return b;
+    };
+    if (inline || !e.hasSelection) {
+      for (const size of SIZES) {
+        const b = button("Width " + size, () => isPen(e.tool) && e.size === size, () => {
+          e.size = size;
+          e.tool = e.pen;
+        });
+        b.classList.add("handwrite-width");
+        span(b, "handwrite-dot").style.height = size + "px";
+      }
+      span(group, "handwrite-sep");
+    }
+    for (const [label, color] of COLORS) {
+      const b = button(label, () => isPen(e.tool) && e.color === color, () => {
+        if (e.hasSelection) { e.recolorSelection(color); return; }
+        e.color = color;
+        e.tool = e.pen;
+      });
+      b.classList.add("handwrite-colour");
+      const ink = span(b, "handwrite-swatch");
+      if (color) ink.style.backgroundColor = color;
+    }
   }
 }
