@@ -208,8 +208,10 @@ Version 1 and 2 files still open; version 1 is converted when opened.
 2. Commit, then push a tag with exactly that version, with no `v` prefix (for example `0.2.0`).
 3. The release workflow builds the plugin, attests the three files (build
    provenance, which the community directory's review checks) and creates a
-   draft release with `main.js`, `manifest.json` and `styles.css`. Write the
-   release notes and publish it. People on an older version see those notes
+   draft release with `main.js`, `manifest.json` and `styles.css`. Keep the
+   version in the release's name (`0.3.2`, or `0.3.2 - Short title`; the
+   directory's review warns if it is missing), write the release notes and
+   publish it. People on an older version see those notes
    (title, Markdown, images) in the plugin's "update available" dialog, so
    write them for users, not as a changelog link.
 4. On [community.obsidian.md](https://community.obsidian.md), select the plugin

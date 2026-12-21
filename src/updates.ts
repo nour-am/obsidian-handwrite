@@ -7,7 +7,7 @@ const PLUGIN_ID = "handwrite";
 
 export interface Release {
   version: string;
-  /** The release's own title, or "" if it is only the version number. */
+  /** The release's own title, or "" if it is only the version number. It may include the version. */
   title: string;
   /** Release notes, Markdown. */
   notes: string;
@@ -58,7 +58,9 @@ export class UpdateModal extends Modal {
     const { release: r } = this;
     this.modalEl.addClass("handwrite-update");
     this.titleEl.setText("Handwrite update available");
-    this.contentEl.createEl("h2", { cls: "handwrite-update-title", text: r.title ? `${r.version} - ${r.title}` : `Handwrite ${r.version}` });
+    // The community directory wants the version in a release's name, so most titles carry it already.
+    const heading = !r.title ? `Handwrite ${r.version}` : r.title.includes(r.version) ? r.title : `${r.version} - ${r.title}`;
+    this.contentEl.createEl("h2", { cls: "handwrite-update-title", text: heading });
     this.contentEl.createDiv({ cls: "handwrite-update-from", text: `You have ${this.installed}.` });
 
     const body = this.contentEl.createDiv({ cls: "handwrite-update-notes markdown-rendered" });
