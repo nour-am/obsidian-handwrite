@@ -33,7 +33,7 @@ npm run build
 | `npm run build` | Type-check, then build the plugin into `dist/handwrite/` and the test page scripts into `test/` |
 | `npm run dev` | Watch build. Rerun `npm run build` after changing `renderer.ts`, `model.ts` or `worker.ts`, because the worker code embedded in `main.js` is not rebuilt in watch mode |
 | `npm run deploy -- "/path/to/vault"` | Build, then copy the plugin into a vault (or set `OBSIDIAN_VAULT`) |
-| `npm run media` | Rebuild the README GIFs in `docs/images/`. Needs Google Chrome, Obsidian and ffmpeg. The Obsidian GIFs run a separate Obsidian instance with a throwaway vault and settings folder, so your own vaults are not touched |
+| `npm run media` | Rebuild the README GIFs and Split View screenshot in `docs/images/`. Needs Google Chrome, Obsidian and ffmpeg. The Obsidian script runs a separate Obsidian instance with a throwaway vault and settings folder, so your own vaults are not touched |
 | `npm run serve` | Build, then serve the test pages over HTTPS on your network and print a link to open on the iPad |
 
 ## How the code is organised
@@ -151,7 +151,7 @@ from the project root that also serves `dist/handwrite/main.js`.
 | `test/harness.html` | The real engine without Obsidian, with switches and a live readout (page fps, samples/s, position steps). Flags: `?worker=0`, `?predict=0`, `?finger=1`, `?dark=1`, `?bg=grid` (any paper name) |
 | `test/wipe.html` | Six worker-painted boxes that must stay coloured |
 | `test/plugin-stub.html` | On a fresh page run `await runGestureTests()` in the console to check zoom, dots, hover, tool switching and undo, and `await runToolbarTests()` to check the toolbar at wide and narrow widths, its menus and keyboard focus. Use `await runPluginTest()` alone for manual checks |
-| `test/demo.html` | Writes the sample notes used for the README GIFs (`test/demo-ink.js` simulates the pencil). `?auto=1&dark=1&bg=grid`, or `?scene=pressure&cursor=1` (scenes: `pressure`, `erase`, `themes`, `pens`, `lasso`, `canvas`). `node scripts/record-gifs.mjs pens lasso` records only the GIFs named |
+| `test/demo.html` | Writes the sample notes used for the README media (`test/demo-ink.js` synthesises stroke-order handwriting and human-paced motion). `?auto=1&dark=1&bg=grid`, or `?scene=ink` (scenes: `ink`, `lasso`, `canvas`, `note`, `specimen`). `node scripts/record-gifs.mjs ink lasso` records only the GIFs named |
 
 Tips:
 
