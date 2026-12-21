@@ -43,7 +43,7 @@
 // Writes sample notes through the real engine with synthetic pen events (see
 // demo-ink.js), for the README screenshots and GIFs.
 //   ?auto=1              write the note at once (screenshots)
-//   ?scene=note|pressure|erase|themes|pens|lasso|canvas, then step(n) from a recorder (GIFs)
+//   ?scene=note|pressure|erase|themes|pens|lasso|canvas|toolbar|hover, then step(n) from a recorder (GIFs)
 //   ?dark=1  ?bg=grid|dots|plain|ruled|narrow|margin  ?cursor=1 (show the pencil tip)
 const q = new URLSearchParams(location.search);
 if (q.get("dark") === "1") document.documentElement.classList.add("dark");
@@ -75,9 +75,102 @@ function themesScene() {
   show(false, "plain", "Light · Plain"); hold(24);
 }
 
+// Caption at the top, clear of the toolbar (or at the bottom while the toolbar is docked above).
+function caption(text, low = false) {
+  const cap = document.getElementById("caption");
+  cap.style.bottom = low ? "28px" : "auto"; cap.style.top = low ? "auto" : "22px";
+  cap.style.display = text ? "block" : "none";
+  cap.textContent = text;
+}
+
+// The toolbar re-arranging itself as the note's pane narrows, then docking at the top.
+function toolbarScene() {
+  noteScene();
+  flush();
+  const host = document.getElementById("host");
+  document.body.style.background = "var(--background-secondary)";
+  host.style.borderRight = "1px solid var(--background-modifier-border)";
+  let width = window.innerWidth;
+  const to = (w, frames = 5) => {
+    const from = width;
+    for (let i = 1; i <= frames; i++) {
+      const k = i / frames, eased = k * k * (3 - 2 * k);
+      act(() => { host.style.width = `${Math.round(from + (w - from) * eased)}px`; });
+      hold(1);
+    }
+    width = w;
+  };
+  const say = (text, frames = 26, low = false) => { act(() => caption(text, low)); hold(frames); };
+  say("Wide: every tool, width and colour", 24);
+  to(900); say("Narrower: pens share a button, widths move into a menu");
+  to(660); say("Narrower still: colours move into the menu");
+  to(540); say("Undo and redo move above");
+  to(430); say("Narrowest: just the current pen", 20);
+  act(() => btn("Ink and width").click()); hold(30);
+  act(() => btn("Ink and width").click()); hold(6);
+  to(window.innerWidth, 6);
+  act(() => btn("Move toolbar to top").click());
+  say("Dock it at the top", 34, true);
+  act(() => btn("Move toolbar to bottom").click());
+  say("Or keep it at the bottom", 26);
+}
+
+// Apple Pencil hover: the ink or the eraser's reach shown before the tip touches, and previous tool.
+function hoverScene() {
+  write("Hover to preview", 60, L(3), 34, BLUE, 4.5);
+  flush();
+  // Pen events with no buttons are a hovering pencil. Page units, like pen().
+  // The drawn pencil floats a little above the preview it casts.
+  const glide = (pts, step = 4) => {
+    for (const [x, y] of resample(pts, step, 0)) {
+      queue.push({ cost: 1, run: () => {
+        const s = e.surface;
+        const ev = { clientX: box.left + x * s.scale - s.ox, clientY: box.top + y * s.scale - s.oy, pressure: 0,
+                     pointerType: "pen", pointerId: 7, isPrimary: true, bubbles: true, button: -1, buttons: 0 };
+        scroller.dispatchEvent(new PointerEvent("pointermove", ev));
+        moveTip({ clientX: ev.clientX + 5, clientY: ev.clientY - 14 });
+      } });
+    }
+  };
+  const say = (text) => act(() => caption(text));
+  say("Hover: see the ink before the tip touches");
+  choose(RED, 4.5); hold(6);
+  glide(curve((t) => [520 - t, L(6) + 22 * Math.sin(t / 55)], 0, 380, 60));
+  hold(10);
+  write("thick red pen", 140, L(6), 30, RED, 4.5);
+  hold(6);
+  pickPen("Highlighter");
+  choose(YELLOW, 4.5); hold(6);
+  glide(curve((t) => [560 - t, L(8) - 14 * Math.sin(t / 50)], 0, 420, 60));
+  hold(10);
+  // Over "thick red".
+  pen(resample([[142, L(6) - 9], [238, L(6) - 10]], 1.4), null, 0, 0.4);
+  glide(curve((t) => [238 + t, L(6) - 10 + t / 4], 0, 200, 30));
+  hold(8);
+  act(() => btn("Eraser").click());
+  say("Eraser: see its reach");
+  glide(curve((t) => [450 + t / 2, L(7) + 10 + 22 * Math.sin(t / 40)], 0, 260, 60));
+  glide([[580, L(7) + 20], [350, L(6) - 6]]);
+  hold(12);
+  // Scrub through "pen", stopping short of the highlight (the eraser takes whole strokes).
+  pen(resample([[350, L(6) - 6], [271, L(6) - 9]], 1.2), null, 0, 0.3);
+  glide([[271, L(6) - 9], [420, L(8)]]);
+  hold(10);
+  say("Switch to previous tool");
+  act(() => btn("Switch to previous tool").click()); hold(6);
+  glide(curve((t) => [420 + t, L(8) + 16 * Math.sin(t / 30)], 0, 200, 40));
+  hold(12);
+  act(() => btn("Switch to previous tool").click()); hold(6);
+  glide(curve((t) => [620 - t, L(8) + 16 * Math.sin(t / 30)], 0, 200, 40));
+  hold(12);
+  act(() => btn("Switch to previous tool").click()); hold(6);
+  glide(curve((t) => [420 + t / 2, L(8) - t / 4], 0, 120, 20));
+  hold(24);
+}
+
 window.drawDemo = () => { pad.load(""); setup(); noteScene(); flush(); return { font: FONT, strokes: e.strokes.length }; };
 const SCENES = { note: noteScene, pressure: pressureScene, erase: eraseScene, themes: themesScene,
-  pens: pensScene, lasso: lassoScene, canvas: canvasScene };
+  pens: pensScene, lasso: lassoScene, canvas: canvasScene, toolbar: toolbarScene, hover: hoverScene };
 if (q.get("auto") === "1") drawDemo();
 else if (SCENES[q.get("scene")]) { pad.load(""); setup(); SCENES[q.get("scene")](); }
 </script>

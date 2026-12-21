@@ -429,3 +429,33 @@
 
 /* Reads the theme's colours for Export to Markdown. */
 .handwrite-theme-probe { display: none; color: var(--text-normal); background-color: var(--background-primary); }
+
+/* "Update available" dialog (src/updates.ts): the notes scroll, the buttons stay in view. */
+.modal.handwrite-update { width: min(680px, 92vw); }
+.handwrite-update .modal-content { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.handwrite-update-title { margin: 0 0 4px; }
+.handwrite-update-from { margin-bottom: 12px; color: var(--text-muted); font-size: var(--font-ui-small); }
+.handwrite-update-notes { flex: 1 1 auto; min-height: 0; overflow-y: auto; user-select: text; }
+.handwrite-update-notes img, .handwrite-update-notes video { max-width: 100%; height: auto; border-radius: 8px; }
+.handwrite-update-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px 20px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+.handwrite-update-bar a.handwrite-update-cta {
+  padding: 8px 16px;
+  border-radius: var(--button-radius, 6px);
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+  font-weight: var(--font-semibold, 600);
+  text-decoration: none;
+}
+@media (hover: hover) {
+  .handwrite-update-bar a.handwrite-update-cta:hover { background-color: var(--interactive-accent-hover); }
+}

@@ -59,9 +59,10 @@ pointer events ─► engine.ts ──(method calls)──► renderer.ts ─►
 | `src/pad.ts` | Engine plus toolbar, menus and zoom control. No Obsidian imports; the test page uses it directly |
 | `src/icons.ts` | The toolbar's own line icons and the pen samples, built as SVG nodes |
 | `src/export.ts` | Renders a note's ink to PNG-ready canvases for "Export to Markdown" |
+| `src/updates.ts` | The update notice: asks GitHub for the latest release and shows its notes in a dialog. The plugin's only network request |
 | `src/main.ts` | The Obsidian plugin: file view, embeds (preview and in-place editing), export, commands, settings |
 
-Keep Obsidian imports out of every file except `main.ts`, so the test page keeps working.
+Keep Obsidian imports out of every file except `main.ts` and `updates.ts`, so the test page keeps working.
 
 Things that are easy to get wrong:
 
@@ -207,8 +208,10 @@ Version 1 and 2 files still open; version 1 is converted when opened.
 2. Commit, then push a tag with exactly that version, with no `v` prefix (for example `0.2.0`).
 3. The release workflow builds the plugin, attests the three files (build
    provenance, which the community directory's review checks) and creates a
-   draft release with `main.js`, `manifest.json` and `styles.css`. Add notes
-   and publish it.
+   draft release with `main.js`, `manifest.json` and `styles.css`. Write the
+   release notes and publish it. People on an older version see those notes
+   (title, Markdown, images) in the plugin's "update available" dialog, so
+   write them for users, not as a changelog link.
 4. On [community.obsidian.md](https://community.obsidian.md), select the plugin
    and check for new releases so the directory reviews and picks up the version.
 

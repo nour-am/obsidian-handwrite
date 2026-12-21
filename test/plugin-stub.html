@@ -10,7 +10,7 @@
   #side { position: fixed; top: 0; right: 0; bottom: 0; width: 320px; overflow: auto; padding: 8px; box-sizing: border-box; border-left: 1px solid #ddd; }
 </style>
 <div id="view"></div>
-<div id="side"><div id="embed"></div><div id="settings"></div></div>
+<div id="side"><div id="embed"></div><div id="settings"></div><div id="modal"></div></div>
 <script>
 // The few DOM helpers Obsidian adds to elements.
 Object.assign(HTMLElement.prototype, {
@@ -18,26 +18,32 @@ Object.assign(HTMLElement.prototype, {
   addClass(c) { this.classList.add(c); },
   createDiv(o) { return this.createEl("div", o); },
   setCssStyles(st) { Object.assign(this.style, st); },
+  setText(t) { this.textContent = t; },
   removeClass(c) { this.classList.remove(c); },
   createSpan(o) { return this.createEl("span", o); },
   createEl(tag, o) { const e = this.appendChild(document.createElement(tag)); if (o && o.text) e.textContent = o.text;
-    if (o && o.cls) e.className = o.cls; if (o && o.attr) for (const k in o.attr) e.setAttribute(k, o.attr[k]); return e; },
+    if (o && o.cls) e.className = o.cls; if (o && o.href) e.setAttribute("href", o.href); if (o && o.attr) for (const k in o.attr) e.setAttribute(k, o.attr[k]); return e; },
 });
-const log = { notices: [], saves: 0, commands: [], protocols: {}, views: {}, exts: [], embeds: {}, cleanups: [] };
+const log = { notices: [], saves: 0, commands: [], protocols: {}, views: {}, exts: [], embeds: {}, cleanups: [], requests: [], modals: [], release: null, saved: null };
 // Chainable stand-in for Setting and its controls. add*() hands the callback a
 // control, as Obsidian does; onChange() callbacks are stored, not called.
 const chain = (extra = {}) => new Proxy(extra, { get: (t, k) => (k in t ? t[k] : (...a) => { if (String(k).startsWith("add") && typeof a[0] === "function") a[0](chain()); return chain(extra); }) });
 const obsidian = {
-  Plugin: class { constructor(app) { this.app = app; } async loadData() { return null; } async saveData() {}
+  Plugin: class { constructor(app) { this.app = app; this.manifest = { version: "0.3.1" }; } async loadData() { return log.saved; } async saveData(d) { log.saved = { ...d }; }
     registerView(t, f) { log.views[t] = f; } registerExtensions(e, t) { log.exts.push([e, t]); }
     registerObsidianProtocolHandler(action, f) { log.protocols[action] = f; }
-    addRibbonIcon() {} addCommand(c) { log.commands.push(c); } register(f) { log.cleanups.push(f); } registerEvent() {} addSettingTab(t) { log.tab = t; } },
+    registerDomEvent(el, t, f) { el.addEventListener(t, f); } addRibbonIcon() {} addCommand(c) { log.commands.push(c); } register(f) { log.cleanups.push(f); } registerEvent() {} addSettingTab(t) { log.tab = t; } },
   // Menu stand-in for "file-menu": records the items' titles and click handlers.
   Menu: class { constructor() { this.items = []; } addItem(f) { const it = {}; f(chain({ setTitle: (t) => { it.title = t; return chain({ setIcon: () => chain({ onClick: (c) => { it.click = c; } }) }); } })); this.items.push(it); } },
   TextFileView: class { constructor(leaf) { this.leaf = leaf; this.contentEl = document.getElementById("view"); this.data = ""; this.file = { basename: "Test" }; this.requestSave = () => { log.saves++; }; } },
   Component: class { registerDomEvent(el, t, f) { el.addEventListener(t, f); } registerEvent() {} register() {}
     load() { this.onload?.(); } unload() { this.onunload?.(); } },
   Notice: class { constructor(m) { log.notices.push(m); } },
+  // Update check: `log.release` is what "GitHub" answers (null = offline); modals open in #modal.
+  requestUrl: async (req) => { log.requests.push(req.url); if (!log.release) throw new Error("offline"); return { status: 200, json: log.release }; },
+  Modal: class { constructor(app) { this.app = app; this.modalEl = document.createElement("div"); this.modalEl.className = "modal"; this.titleEl = this.modalEl.createDiv({ cls: "modal-title" }); this.contentEl = this.modalEl.createDiv({ cls: "modal-content" }); }
+    open() { document.getElementById("modal").append(this.modalEl); log.modals.push(this); this.onOpen(); } close() { this.onClose(); this.modalEl.remove(); } },
+  MarkdownRenderer: { async render(app, md, el) { el.textContent = md; } },
   PluginSettingTab: class { constructor(app) { this.app = app; this.containerEl = document.getElementById("settings"); } },
   Setting: class { constructor(el) { this.el = el.createDiv(); return chain({ setName: (n) => { this.el.textContent = n; return chain(); } }); } },
   MarkdownView: class {}, TFile: class { constructor(path) { this.path = path; this.name = path.split("/").pop(); this.basename = this.name.replace(/\.[^.]*$/, ""); this.extension = path.split(".").pop(); this.parent = { path: "/" }; } }, WorkspaceLeaf: class {}, App: class {},
@@ -46,7 +52,7 @@ const obsidian = {
   addIcon() {}, removeIcon() {},
 };
 const app = {
-  workspace: { handlers: {}, on(e, f) { (this.handlers[e] ||= []).push(f); return {}; }, getLeavesOfType() { return []; }, getActiveViewOfType() { return null; },
+  workspace: { handlers: {}, on(e, f) { (this.handlers[e] ||= []).push(f); return {}; }, getLeavesOfType() { return []; }, getActiveViewOfType() { return null; }, onLayoutReady(f) { f(); },
     getLeaf() { return { openFile(f) { log.opened = f.path; } }; } },
   // Files: path -> text (or ArrayBuffer for binaries). "modify" handlers fire like Obsidian's.
   vault: { handlers: [], files: {}, writes: 0, on(e, f) { if (e === "modify") this.handlers.push(f); return {}; },

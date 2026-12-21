@@ -1,4 +1,4 @@
-// Records the README feature GIFs from test/demo.html in headless Chrome.
+// Records the README and release-note GIFs (and a still) from test/demo.html in headless Chrome.
 // The GIFs inside Obsidian come from record-obsidian.mjs.
 //   npm run build && node scripts/record-gifs.mjs
 // Needs Google Chrome (set CHROME to its path if it isn't in /Applications) and ffmpeg.
@@ -24,10 +24,17 @@ const ALL = [
   { name: "pens", query: "scene=pens&cursor=1", seconds: 8, endHold: 0 },
   { name: "lasso", query: "scene=lasso&cursor=1", seconds: 6, endHold: 0 },
   { name: "canvas", query: "scene=canvas&cursor=1&bg=grid", budget: 60, endHold: 0 },
+  { name: "toolbar", query: "scene=toolbar", seconds: 1, endHold: 0 },
+  { name: "hover", query: "scene=hover&cursor=1", budget: 5, endHold: 0 },
 ];
-// Names on the command line record only those GIFs: node scripts/record-gifs.mjs pens lasso
+// Still pictures (PNG at 2x): a view size, and a toolbar button to tap first.
+const ALL_STILLS = [
+  { name: "toolbar-narrow", query: "auto=1&dark=1", width: 440, height: 700, tap: "Ink and width" },
+];
+// Names on the command line record only those: node scripts/record-gifs.mjs pens lasso
 const only = process.argv.slice(2);
-const GIFS = only.length ? ALL.filter((g) => only.includes(g.name)) : ALL;
+const pick = (list) => (only.length ? list.filter((g) => only.includes(g.name)) : list);
+const GIFS = pick(ALL), STILLS = pick(ALL_STILLS);
 
 // Static server for the test page and the stylesheet only.
 const ROOT = resolve(".");
@@ -48,8 +55,8 @@ process.on("exit", () => chrome.kill()); // also when a scene throws
 const { send, once, evaluate, capture, close } = await connect(PORT);
 
 await send("Page.enable");
-async function open(query, scale) {
-  await send("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: scale, mobile: false });
+async function open(query, scale, width = W, height = H) {
+  await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: false });
   const loaded = once("Page.loadEventFired");
   await send("Page.navigate", { url: `${base}?${query}` });
   await loaded;
@@ -71,6 +78,15 @@ for (const g of GIFS) {
     `scale=${GIF_W}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle`, out]);
   rmSync(dir, { recursive: true });
   console.log(`${out} (${n} frames)`);
+}
+
+for (const s of STILLS) {
+  await open(s.query, 2, s.width, s.height);
+  // The same control exists once per toolbar layout; tap the one that is showing.
+  await evaluate(`[...document.querySelectorAll('.handwrite-btn[aria-label="${s.tap}"]')].find((b) => b.getClientRects().length).click()`);
+  const out = join(OUT, `${s.name}.png`);
+  writeFileSync(out, await capture());
+  console.log(out);
 }
 
 close();

@@ -3,6 +3,7 @@ import { PAGE_W, Stroke, deserialize, drawStroke } from "./model";
 import { renderImages } from "./export";
 import { BACKGROUNDS, Background, Pad, PadOptions } from "./pad";
 import { NOTE_ICON, icon } from "./icons";
+import { UpdateModal, latestRelease, newer } from "./updates";
 
 const NOTE_ICON_ID = "handwrite-nib";
 
@@ -26,10 +27,17 @@ interface Settings {
   worker: boolean;
   /** What tapping an embedded note's preview does. */
   embedTap: "edit" | "open";
+  /** Look for a newer release at start-up and say so. */
+  updates: boolean;
+  /** When GitHub was last asked (ms since 1970), so it is asked once a day at most. */
+  updateChecked: number;
+  /** The newest version already announced, so each release is announced once. */
+  updateSeen: string;
 }
 const DEFAULTS: Settings = {
   fingerDraws: false, fingerDoubleTap: "previous", prediction: true, background: "ruled", canvas: "page",
   smoothing: 0.65, pressure: 0.5, worker: true, embedTap: "edit",
+  updates: true, updateChecked: 0, updateSeen: "",
 };
 
 /** Resolves true if a worker started from `url` can draw on a canvas. Never rejects. */
@@ -271,6 +279,8 @@ class HandwriteEmbed extends Component {
     await this.app.workspace.getLeaf(false).openFile(this.file);
   }
 
+  get penBusy(): boolean { return !!this.pad?.engine.penBusy; }
+
   applySettings(): void { this.pad?.setOptions(this.plugin.settings); }
   refreshTheme(): void { if (this.pad) this.pad.refreshTheme(); else void this.loadFile(); }
 }
@@ -282,6 +292,10 @@ export default class HandwritePlugin extends Plugin {
   /** Embeds currently shown, so theme and setting changes reach them. */
   embeds = new Set<HandwriteEmbed>();
   activeEmbed: HandwriteEmbed | null = null;
+  /** Waiting for the pencil to lift before announcing an update. */
+  private updateTimer = 0;
+  /** An update check is waiting for GitHub's answer. */
+  private checking = false;
 
   async onload(): Promise<void> {
     this.settings = { ...DEFAULTS, ...((await this.loadData()) as Partial<Settings> | null) };
@@ -355,6 +369,47 @@ export default class HandwritePlugin extends Plugin {
       for (const e of this.embeds) e.refreshTheme();
     }));
     this.addSettingTab(new HandwriteSettings(this.app, this));
+
+    this.addCommand({ id: "check-updates", name: "Check for updates", callback: () => void this.checkForUpdate(true) });
+    this.app.workspace.onLayoutReady(() => void this.checkForUpdate(false));
+    // An iPad keeps Obsidian in memory for days, so also look when it comes back to the front.
+    this.registerDomEvent(document, "visibilitychange", () => { if (!document.hidden) void this.checkForUpdate(false); });
+    this.register(() => window.clearTimeout(this.updateTimer));
+  }
+
+  /**
+   * Ask GitHub for the latest release and show what changed if it is newer
+   * than this copy. On its own (`asked` false) it runs once a day at most and
+   * announces each release once; from the command it always answers.
+   */
+  private async checkForUpdate(asked: boolean): Promise<void> {
+    const s = this.settings, now = Date.now();
+    if (!asked && (this.checking || !s.updates || Math.abs(now - s.updateChecked) < 24 * 60 * 60 * 1000)) return;
+    this.checking = true;
+    const release = await latestRelease();
+    this.checking = false;
+    if (!release) { if (asked) new Notice("Handwrite: could not check for updates."); return; }
+    const isNew = newer(release.version, this.manifest.version);
+    const announce = asked ? isNew : isNew && newer(release.version, s.updateSeen);
+    s.updateChecked = now;
+    if (announce) s.updateSeen = release.version;
+    // Not saveSettings: nothing here concerns the open notes.
+    await this.saveData(s);
+    if (!announce) { if (asked) new Notice(`Handwrite ${this.manifest.version} is the latest version.`); return; }
+    const show = (): void => {
+      // Never put a dialog under a pencil that is writing.
+      if (this.busy()) this.updateTimer = window.setTimeout(show, 2000);
+      else new UpdateModal(this.app, release, this.manifest.version).open();
+    };
+    show();
+  }
+
+  /** True while a pencil is writing in any open pad. */
+  private busy(): boolean {
+    let busy = false;
+    this.eachView((v) => { busy ||= !!v.pad?.engine.penBusy; });
+    for (const e of this.embeds) busy ||= e.penBusy;
+    return busy;
   }
 
   private activePad(): Pad | null {
@@ -512,5 +567,9 @@ class HandwriteSettings extends PluginSettingTab {
         .addOptions({ edit: "Edit it in place", open: "Open it" })
         .setValue(s.embedTap)
         .onChange(async (v) => { s.embedTap = v === "open" ? "open" : "edit"; await this.plugin.saveSettings(); }));
+    new Setting(containerEl)
+      .setName("Tell me about updates")
+      .setDesc("Once a day at most, asks GitHub whether a newer Handwrite has been released and shows what changed. Nothing about you or your notes is sent.")
+      .addToggle((t) => t.setValue(s.updates).onChange(async (v) => { s.updates = v; await this.plugin.saveSettings(); }));
   }
 }

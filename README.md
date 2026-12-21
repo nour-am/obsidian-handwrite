@@ -12,7 +12,10 @@ folders, open them in tabs, embed them in Markdown notes with
 `![[Lecture.handwrite]]` and write in them right there. They sync using whatever
 you already use for your vault.
 
-The plugin works offline and doesn't use an account or collect telemetry.
+The plugin works offline and doesn't use an account or collect telemetry. Its
+only network use is asking GitHub, once a day at most, whether a newer version
+has been released, and showing that release's notes and pictures if so. You
+can turn that off in the settings.
 
 <p align="center">
   <img src="./docs/images/obsidian-edit.gif" width="100%" alt="Obsidian on iPad: a Markdown lecture note with a handwritten page embedded in it. Tapping the page turns it into a drawing pad right inside the note, with Open and Done buttons above it. Apple Pencil adds a force diagram, and tapping Done shows the updated page in the note" />
@@ -34,6 +37,7 @@ The plugin works offline and doesn't use an account or collect telemetry.
 - Follow Obsidian's light or dark theme, including the default ink colour.
 - Embed a handwritten note in a Markdown note and write in it in place.
 - Export a note to Markdown as images. The handwriting is not converted to text.
+- Tell you when a new version is out, with what changed and a button to update.
 
 The rendering approach and iPad-specific details are documented in
 [CONTRIBUTING.md](./CONTRIBUTING.md#why-the-code-looks-the-way-it-does-webkit-on-ipad).
@@ -55,6 +59,10 @@ The rendering approach and iPad-specific details are documented in
   </tr>
   <tr>
     <td width="50%"><img src="./docs/images/canvas.gif" alt="A grid page is switched to an infinite canvas from the paper menu. After writing Project ideas, the view zooms out to 50% and arrows with words are drawn out in every direction, including above and left of the first page. Tapping the zoom percentage goes back to 100%" /><p align="center"><b>Infinite canvas and zoom</b></p></td>
+    <td width="50%"><img src="./docs/images/toolbar.gif" alt="The toolbar re-arranges itself as the note's pane narrows: the pens share one button, widths and colours move into an Ink and width menu, undo and redo move above, and finally only the current pen shows. Back at full width it docks at the top, then at the bottom again" /><p align="center"><b>A toolbar that fits the pane</b></p></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="./docs/images/hover.gif" alt="A hovering Apple Pencil shows a red dot the size of the pen's line before it writes, a translucent yellow disc for the highlighter and a ring for the eraser's reach. The previous-tool button switches between highlighter and eraser" /><p align="center"><b>Hover preview and previous tool</b></p></td>
     <td width="50%"></td>
   </tr>
 </table>
@@ -139,6 +147,7 @@ You can also assign a hotkey to **Handwrite: Switch to previous tool**.
 | Draw with finger | Lets a finger draw too. Two fingers scroll |
 | Finger double-tap | Switch to the previous tool (default), toggle pen and eraser, or turn the gesture off. Requires **Draw with finger** to be off |
 | Tap an embedded note to | Edit it in place (the default), or open it in its own tab |
+| Tell me about updates | On by default. Once a day at most, asks GitHub whether a newer Handwrite has been released and shows what changed. Nothing about you or your notes is sent. **Handwrite: Check for updates** asks at any time |
 
 Handwrite is built for iPad with Apple Pencil. It also loads on desktop and on
 phones, where you can view notes and draw with a mouse, or with a finger once
