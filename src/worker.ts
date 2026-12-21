@@ -19,7 +19,7 @@ self.onmessage = (e: MessageEvent<{ m: string; a: unknown[] }>) => {
   if (e.data.m === "fence") {
     const fence = e.data.a[0];
     const reply = () => (self as unknown as Worker).postMessage({ fence });
-    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => requestAnimationFrame(reply));
-    else setTimeout(reply, 0);
+    if (typeof self.requestAnimationFrame === "function") self.requestAnimationFrame(() => self.requestAnimationFrame(reply));
+    else self.setTimeout(reply, 0);
   }
 };

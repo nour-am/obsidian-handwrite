@@ -1,4 +1,4 @@
-import { App, Component, MarkdownView, Menu, Notice, Plugin, PluginSettingTab, Setting, TFile, TextFileView, WorkspaceLeaf, addIcon, normalizePath, removeIcon } from "obsidian";
+import { App, Component, MarkdownView, Menu, Notice, Plugin, PluginSettingTab, Setting, SettingDefinitionControl, TFile, TextFileView, WorkspaceLeaf, addIcon, normalizePath, removeIcon } from "obsidian";
 import { PAGE_W, Stroke, deserialize, drawStroke } from "./model";
 import { renderImages } from "./export";
 import { BACKGROUNDS, Background, Pad, PadOptions } from "./pad";
@@ -373,7 +373,8 @@ export default class HandwritePlugin extends Plugin {
     this.addCommand({ id: "check-updates", name: "Check for updates", callback: () => void this.checkForUpdate(true) });
     this.app.workspace.onLayoutReady(() => void this.checkForUpdate(false));
     // An iPad keeps Obsidian in memory for days, so also look when it comes back to the front.
-    this.registerDomEvent(document, "visibilitychange", () => { if (!document.hidden) void this.checkForUpdate(false); });
+    const doc = activeDocument;
+    this.registerDomEvent(doc, "visibilitychange", () => { if (!doc.hidden) void this.checkForUpdate(false); });
     this.register(() => window.clearTimeout(this.updateTimer));
   }
 
@@ -472,7 +473,7 @@ export default class HandwritePlugin extends Plugin {
     if (!strokes.length) { new Notice("Handwrite: this note is empty, nothing to export."); return; }
 
     // The current theme's colours, so the images match what the note looks like.
-    const probe = document.body.createDiv({ cls: "handwrite-theme-probe" });
+    const probe = activeDocument.body.createDiv({ cls: "handwrite-theme-probe" });
     const { color: ink, backgroundColor: paper } = getComputedStyle(probe);
     probe.remove();
 
@@ -507,69 +508,110 @@ export default class HandwritePlugin extends Plugin {
 
 }
 
+type SettingKey = Exclude<keyof Settings, "updateChecked" | "updateSeen">;
+
 class HandwriteSettings extends PluginSettingTab {
   constructor(app: App, private plugin: HandwritePlugin) { super(app, plugin); }
 
+  getSettingDefinitions(): SettingDefinitionControl<SettingKey>[] {
+    return [
+      {
+        name: "Default paper",
+        desc: "What a new note starts with. Any note can be given its own paper from the toolbar.",
+        control: { type: "dropdown", key: "background", options: { ...BACKGROUNDS }, defaultValue: DEFAULTS.background },
+      },
+      {
+        name: "Default canvas",
+        desc: "A page grows downward; an infinite canvas grows in every direction as you write. Any note can choose its own from the toolbar.",
+        control: { type: "dropdown", key: "canvas", options: { page: "Page", infinite: "Infinite" }, defaultValue: DEFAULTS.canvas },
+      },
+      {
+        name: "Smoothing",
+        desc: "Evens out the pixel-sized steps in pencil positions. Higher is smoother but rounds sharp corners more.",
+        control: { type: "slider", key: "smoothing", min: 0, max: 100, step: 5, defaultValue: Math.round(DEFAULTS.smoothing * 100) },
+      },
+      {
+        name: "Pressure sensitivity",
+        desc: "How much pressing harder thickens the line. 0 gives a uniform line.",
+        control: { type: "slider", key: "pressure", min: 0, max: 100, step: 5, defaultValue: Math.round(DEFAULTS.pressure * 100) },
+      },
+      {
+        name: "Draw in a background worker",
+        desc: "Lets ink update faster than the 60 frames per second a page is normally limited to. Turn off if ink disappears. Applies to notes opened afterwards.",
+        control: { type: "toggle", key: "worker", defaultValue: DEFAULTS.worker },
+      },
+      {
+        name: "Stroke prediction",
+        desc: "Draws slightly ahead of the pencil tip to hide display lag. Turn off if stroke ends look wobbly.",
+        control: { type: "toggle", key: "prediction", defaultValue: DEFAULTS.prediction },
+      },
+      {
+        name: "Draw with finger",
+        desc: "Off: only the pencil draws and one finger scrolls. On: a finger draws too, and two fingers scroll.",
+        control: { type: "toggle", key: "fingerDraws", defaultValue: DEFAULTS.fingerDraws },
+      },
+      {
+        name: "Finger double-tap",
+        desc: "Double-tap the paper with one finger. Available when Draw with finger is off.",
+        control: {
+          type: "dropdown",
+          key: "fingerDoubleTap",
+          options: { previous: "Switch to previous tool", eraser: "Switch between pen and eraser", off: "Off" },
+          defaultValue: DEFAULTS.fingerDoubleTap,
+        },
+      },
+      {
+        name: "Tap an embedded note to",
+        desc: "What tapping a handwritten note shown inside a Markdown note does.",
+        control: { type: "dropdown", key: "embedTap", options: { edit: "Edit it in place", open: "Open it" }, defaultValue: DEFAULTS.embedTap },
+      },
+      {
+        name: "Tell me about updates",
+        desc: "Once a day at most, asks GitHub whether a newer Handwrite has been released and shows what changed. Nothing about you or your notes is sent.",
+        control: { type: "toggle", key: "updates", defaultValue: DEFAULTS.updates },
+      },
+    ];
+  }
+
+  getControlValue(key: string): unknown {
+    const s = this.plugin.settings;
+    if (key === "smoothing" || key === "pressure") return Math.round(s[key] * 100);
+    return s[key as SettingKey];
+  }
+
+  async setControlValue(key: string, value: unknown): Promise<void> {
+    const s = this.plugin.settings;
+    switch (key) {
+      case "background": s.background = value as Background; break;
+      case "canvas": s.canvas = value === "infinite" ? "infinite" : "page"; break;
+      case "smoothing": s.smoothing = Number(value) / 100; break;
+      case "pressure": s.pressure = Number(value) / 100; break;
+      case "worker": s.worker = Boolean(value); break;
+      case "prediction": s.prediction = Boolean(value); break;
+      case "fingerDraws": s.fingerDraws = Boolean(value); break;
+      case "fingerDoubleTap": s.fingerDoubleTap = value === "off" || value === "eraser" ? value : "previous"; break;
+      case "embedTap": s.embedTap = value === "open" ? "open" : "edit"; break;
+      case "updates": s.updates = Boolean(value); break;
+      default: return;
+    }
+    await this.plugin.saveSettings();
+  }
+
+  /** Fallback for Obsidian versions older than 1.13.0, which ignore getSettingDefinitions(). */
   display(): void {
     const { containerEl } = this;
-    const s = this.plugin.settings;
     containerEl.empty();
-    new Setting(containerEl)
-      .setName("Default paper")
-      .setDesc("What a new note starts with. Any note can be given its own paper from the toolbar.")
-      .addDropdown((d) => d
-        .addOptions(BACKGROUNDS)
-        .setValue(s.background)
-        .onChange(async (v) => { s.background = v as Background; await this.plugin.saveSettings(); }));
-    new Setting(containerEl)
-      .setName("Default canvas")
-      .setDesc("A page grows downward; an infinite canvas grows in every direction as you write. Any note can choose its own from the toolbar.")
-      .addDropdown((d) => d
-        .addOptions({ page: "Page", infinite: "Infinite" })
-        .setValue(s.canvas)
-        .onChange(async (v) => { s.canvas = v === "infinite" ? "infinite" : "page"; await this.plugin.saveSettings(); }));
-    new Setting(containerEl)
-      .setName("Smoothing")
-      .setDesc("Evens out the pixel-sized steps in pencil positions. Higher is smoother but rounds sharp corners more.")
-      .addSlider((sl) => sl.setLimits(0, 100, 5).setValue(Math.round(s.smoothing * 100)).setDynamicTooltip()
-        .onChange(async (v) => { s.smoothing = v / 100; await this.plugin.saveSettings(); }));
-    new Setting(containerEl)
-      .setName("Pressure sensitivity")
-      .setDesc("How much pressing harder thickens the line. 0 gives a uniform line.")
-      .addSlider((sl) => sl.setLimits(0, 100, 5).setValue(Math.round(s.pressure * 100)).setDynamicTooltip()
-        .onChange(async (v) => { s.pressure = v / 100; await this.plugin.saveSettings(); }));
-    new Setting(containerEl)
-      .setName("Draw in a background worker")
-      .setDesc("Lets ink update faster than the 60 frames per second a page is normally limited to. Turn off if ink disappears. Applies to notes opened afterwards.")
-      .addToggle((t) => t.setValue(s.worker).onChange(async (v) => { s.worker = v; await this.plugin.saveSettings(); }));
-    new Setting(containerEl)
-      .setName("Stroke prediction")
-      .setDesc("Draws slightly ahead of the pencil tip to hide display lag. Turn off if stroke ends look wobbly.")
-      .addToggle((t) => t.setValue(s.prediction).onChange(async (v) => { s.prediction = v; await this.plugin.saveSettings(); }));
-    new Setting(containerEl)
-      .setName("Draw with finger")
-      .setDesc("Off: only the pencil draws and one finger scrolls. On: a finger draws too, and two fingers scroll.")
-      .addToggle((t) => t.setValue(s.fingerDraws).onChange(async (v) => { s.fingerDraws = v; await this.plugin.saveSettings(); }));
-    new Setting(containerEl)
-      .setName("Finger double-tap")
-      .setDesc("Double-tap the paper with one finger. Available when Draw with finger is off.")
-      .addDropdown((d) => d
-        .addOptions({ previous: "Switch to previous tool", eraser: "Switch between pen and eraser", off: "Off" })
-        .setValue(s.fingerDoubleTap)
-        .onChange(async (v) => {
-          s.fingerDoubleTap = v === "off" || v === "eraser" ? v : "previous";
-          await this.plugin.saveSettings();
-        }));
-    new Setting(containerEl)
-      .setName("Tap an embedded note to")
-      .setDesc("What tapping a handwritten note shown inside a Markdown note does.")
-      .addDropdown((d) => d
-        .addOptions({ edit: "Edit it in place", open: "Open it" })
-        .setValue(s.embedTap)
-        .onChange(async (v) => { s.embedTap = v === "open" ? "open" : "edit"; await this.plugin.saveSettings(); }));
-    new Setting(containerEl)
-      .setName("Tell me about updates")
-      .setDesc("Once a day at most, asks GitHub whether a newer Handwrite has been released and shows what changed. Nothing about you or your notes is sent.")
-      .addToggle((t) => t.setValue(s.updates).onChange(async (v) => { s.updates = v; await this.plugin.saveSettings(); }));
+    for (const item of this.getSettingDefinitions()) {
+      const row = new Setting(containerEl).setName(item.name).setDesc(item.desc ?? "");
+      const c = item.control;
+      const value = this.getControlValue(c.key);
+      if (c.type === "dropdown") {
+        row.addDropdown((d) => d.addOptions(c.options).setValue(String(value)).onChange((v) => this.setControlValue(c.key, v)));
+      } else if (c.type === "slider") {
+        row.addSlider((sl) => sl.setLimits(c.min, c.max, c.step).setValue(Number(value)).onChange((v) => this.setControlValue(c.key, v)));
+      } else if (c.type === "toggle") {
+        row.addToggle((t) => t.setValue(Boolean(value)).onChange((v) => this.setControlValue(c.key, v)));
+      }
+    }
   }
 }

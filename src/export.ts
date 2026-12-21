@@ -30,7 +30,7 @@ export function renderImages(strokes: Stroke[], ink: string, paper: string, scal
       // Look upward for a blank line to cut at, at most halfway up the slice.
       for (let y = bottom; y > top + maxH / 2; y -= 5) if (!covered(y)) { bottom = y; break; }
     }
-    const c = document.createElement("canvas");
+    const c = createEl("canvas");
     c.width = Math.round(w * k);
     c.height = Math.max(1, Math.round((bottom - top) * k));
     const ctx = c.getContext("2d")!;

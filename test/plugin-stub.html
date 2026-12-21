@@ -11,18 +11,16 @@
 </style>
 <div id="view"></div>
 <div id="side"><div id="embed"></div><div id="settings"></div><div id="modal"></div></div>
+<script src="dom-shim.js"></script>
 <script>
-// The few DOM helpers Obsidian adds to elements.
+// The few extra DOM helpers Obsidian adds to elements.
+window.activeDocument = document;
 Object.assign(HTMLElement.prototype, {
   empty() { this.replaceChildren(); },
   addClass(c) { this.classList.add(c); },
-  createDiv(o) { return this.createEl("div", o); },
   setCssStyles(st) { Object.assign(this.style, st); },
   setText(t) { this.textContent = t; },
   removeClass(c) { this.classList.remove(c); },
-  createSpan(o) { return this.createEl("span", o); },
-  createEl(tag, o) { const e = this.appendChild(document.createElement(tag)); if (o && o.text) e.textContent = o.text;
-    if (o && o.cls) e.className = o.cls; if (o && o.href) e.setAttribute("href", o.href); if (o && o.attr) for (const k in o.attr) e.setAttribute(k, o.attr[k]); return e; },
 });
 const log = { notices: [], saves: 0, commands: [], protocols: {}, views: {}, exts: [], embeds: {}, cleanups: [], requests: [], modals: [], release: null, saved: null };
 // Chainable stand-in for Setting and its controls. add*() hands the callback a

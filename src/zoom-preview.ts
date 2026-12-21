@@ -31,11 +31,9 @@ export class ZoomPreview {
   private paintedScale = 0;
 
   constructor(host: HTMLElement, private width: number, private height: number, dpr: number) {
-    this.layer = host.appendChild(document.createElement("div"));
-    this.layer.className = "handwrite-preview";
-    this.paper = this.layer.appendChild(document.createElement("div"));
-    this.paper.className = "handwrite-content";
-    this.canvas = this.paper.appendChild(document.createElement("canvas"));
+    this.layer = host.createDiv({ cls: "handwrite-preview" });
+    this.paper = this.layer.createDiv({ cls: "handwrite-content" });
+    this.canvas = this.paper.createEl("canvas");
     // Include a margin for zooming out. Bound memory independently of the
     // note size, and stay below WebKit's canvas limits even on large iPads.
     const k = Math.min(dpr * OVERSCAN, 3072 / Math.max(width, height));

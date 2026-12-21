@@ -81,18 +81,14 @@ export class Surface {
    */
   constructor(private host: HTMLElement, workerUrl: string | null, private strokes: () => Stroke[]) {
     host.classList.add("handwrite-host");
-    this.scroller = host.appendChild(document.createElement("div"));
-    this.scroller.className = "handwrite-scroller";
-    this.content = this.scroller.appendChild(document.createElement("div"));
-    this.content.className = "handwrite-content";
+    this.scroller = host.createDiv({ cls: "handwrite-scroller" });
+    this.content = this.scroller.createDiv({ cls: "handwrite-content" });
     // Tiles live in their own zero-height box beside the spacer that gives the
     // page its height. Measured on iOS WebKit: if the tiles are children of an
     // element that repaints or resizes, every such change blanks the
     // worker-driven canvases. Kept apart like this, nothing does.
-    this.tileBox = this.scroller.appendChild(document.createElement("div"));
-    this.tileBox.className = "handwrite-tiles";
-    const overlay = host.appendChild(document.createElement("canvas"));
-    overlay.className = "handwrite-overlay";
+    this.tileBox = this.scroller.createDiv({ cls: "handwrite-tiles" });
+    const overlay = host.createEl("canvas", { cls: "handwrite-overlay" });
 
     if (workerUrl && typeof Worker !== "undefined" && "transferControlToOffscreen" in overlay) {
       try { this.worker = new Worker(workerUrl); } catch { /* blocked: draw on the page instead */ }
@@ -431,15 +427,14 @@ export class Surface {
         const w = this.tileW(c);
         // Always a fresh canvas: it stays transparent until the renderer has
         // painted it, so a recycled tile can never flash stale ink.
-        const el = document.createElement("canvas");
-        el.className = "handwrite-tile";
-        el.style.top = i * TILE_H + "px";
-        el.style.left = c * this.colW + "px";
-        el.style.width = w + "px";
-        el.style.height = TILE_H + "px";
+        const el = this.tileBox.createEl("canvas", { cls: "handwrite-tile" }, (tile) => {
+          tile.style.top = i * TILE_H + "px";
+          tile.style.left = c * this.colW + "px";
+          tile.style.width = w + "px";
+          tile.style.height = TILE_H + "px";
+        });
         const id = this.nextId++;
         this.tiles.set(key, { id, el, row: i, col: c });
-        this.tileBox.appendChild(el);
         this.r.setTile(id, i, c, w, this.give(el));
         fresh.push(id);
       }

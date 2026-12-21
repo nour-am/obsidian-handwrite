@@ -27,10 +27,7 @@ const SIZES = [1.6, 2.6, 4.5];
 const PAPER_NAMES: Record<Background, string> = { ...BACKGROUNDS, narrow: "Narrow", margin: "Margin" };
 
 function span(parent: HTMLElement, cls: string, text = ""): HTMLSpanElement {
-  const el = parent.appendChild(parent.ownerDocument.createElement("span"));
-  el.className = cls;
-  el.textContent = text;
-  return el;
+  return parent.createSpan(text ? { cls, text } : { cls });
 }
 
 function pressed(b: HTMLButtonElement, on: boolean): void {
@@ -51,10 +48,7 @@ export class Pad {
   constructor(private host: HTMLElement, private opts: PadOptions) {
     const onChange = opts.onChange;
     this.engine = new Engine(host, { ...opts, onChange: () => { this.syncHistory(); onChange?.(); }, onSelect: () => this.onSelect(), onZoom: () => this.syncZoom() });
-    this.bar = host.appendChild(host.ownerDocument.createElement("div"));
-    this.bar.className = "handwrite-toolbar";
-    this.bar.setAttribute("role", "group");
-    this.bar.setAttribute("aria-label", "Drawing tools");
+    this.bar = host.createDiv({ cls: "handwrite-toolbar", attr: { role: "group", "aria-label": "Drawing tools" } });
     host.addEventListener("keydown", this.onKey);
     for (const type of ["touchstart", "touchmove", "touchend", "touchcancel"] as const) {
       this.engine.surface.scroller.addEventListener(type, this.onFingerTap, { passive: true });
@@ -89,8 +83,7 @@ export class Pad {
   private zoomPct: HTMLButtonElement | null = null;
 
   private buildZoom(): void {
-    const box = this.host.appendChild(this.host.ownerDocument.createElement("div"));
-    box.className = "handwrite-zoom";
+    const box = this.host.createDiv({ cls: "handwrite-zoom" });
     // A pinch or wheel event can leave the zoom between stops.
     this.zoomOut = this.control(box, "Zoom out", () => {
       const z = this.engine.zoom;
@@ -178,10 +171,7 @@ export class Pad {
     const same = this.menuFor === anchor;
     this.closeMenu();
     if (same) return;
-    const box = this.host.appendChild(this.host.ownerDocument.createElement("div"));
-    box.className = "handwrite-menu";
-    box.setAttribute("role", "group");
-    box.setAttribute("aria-label", anchor.getAttribute("aria-label")!);
+    const box = this.host.createDiv({ cls: "handwrite-menu", attr: { role: "group", "aria-label": anchor.getAttribute("aria-label")! } });
     fill(box);
     this.menu = box;
     this.menuFor = anchor;
@@ -341,11 +331,7 @@ export class Pad {
   // ---- drawing tray --------------------------------------------------------
 
   private control(parent: HTMLElement, label: string, onTap: () => void): HTMLButtonElement {
-    const b = parent.appendChild(parent.ownerDocument.createElement("button"));
-    b.type = "button";
-    b.className = "handwrite-btn";
-    b.setAttribute("aria-label", label);
-    b.title = label;
+    const b = parent.createEl("button", { cls: "handwrite-btn", attr: { type: "button", "aria-label": label, title: label } });
     b.addEventListener("click", () => {
       if (this.menu && !this.menu.contains(b) && this.menuFor !== b) this.closeMenu();
       onTap();
