@@ -161,11 +161,10 @@ Tips:
   `pad.load(pad.data())`, undo and redo. They must match exactly.
 - **Chrome changes antialiasing** after a few `getImageData` calls. Call it four
   times before taking the first snapshot.
-- **Run the stub's suites in a wide window with overlay scrollbars**, as on an
-  iPad. In a visible desktop Chrome, first run
-  `document.head.append(Object.assign(document.createElement("style"), { textContent: "*{scrollbar-width:none}" }))`,
-  or a scrollbar appearing mid-pinch fails the gesture test. The toolbar test
-  needs the note about 1100 px wide or more.
+- **Run the stub's suites in a wide window.** The toolbar test needs the note
+  about 1100 px wide or more. The stub page hides the note's scrollbars, as an
+  iPad's take no room; a desktop scrollbar appearing mid-pinch used to fail
+  the gesture test.
 - **Synthetic events share one timestamp**, so the stabilizer assumes 240 Hz.
   Space simulated points accordingly.
 - **Only a real iPad with Apple Pencil can judge feel and 120 fps.** Say in your

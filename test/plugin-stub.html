@@ -8,6 +8,11 @@
   html, body { margin: 0; height: 100%; font: 13px -apple-system, sans-serif; }
   #view { position: fixed; inset: 0 320px 0 0; }
   #side { position: fixed; top: 0; right: 0; bottom: 0; width: 320px; overflow: auto; padding: 8px; box-sizing: border-box; border-left: 1px solid #ddd; }
+  /* An iPad's scrollbars lie over the page and take no room. Desktop Chrome's
+     take 15 px of the note's height whenever the sideways one appears (an
+     infinite canvas, or zooming in), which re-lays out the note in the middle
+     of a test and fails the gesture suite for a reason an iPad never has. */
+  .handwrite-scroller { scrollbar-width: none; }
 </style>
 <div id="view"></div>
 <div id="side"><div id="embed"></div><div id="settings"></div><div id="modal"></div></div>
@@ -27,7 +32,7 @@ const log = { notices: [], saves: 0, commands: [], protocols: {}, views: {}, ext
 // control, as Obsidian does; onChange() callbacks are stored, not called.
 const chain = (extra = {}) => new Proxy(extra, { get: (t, k) => (k in t ? t[k] : (...a) => { if (String(k).startsWith("add") && typeof a[0] === "function") a[0](chain()); return chain(extra); }) });
 const obsidian = {
-  Plugin: class { constructor(app) { this.app = app; this.manifest = { version: "0.3.1" }; } async loadData() { return log.saved; } async saveData(d) { log.saved = { ...d }; }
+  Plugin: class { constructor(app) { this.app = app; this.manifest = { version: "0.3.2" }; } async loadData() { return log.saved; } async saveData(d) { log.saved = { ...d }; }
     registerView(t, f) { log.views[t] = f; } registerExtensions(e, t) { log.exts.push([e, t]); }
     registerObsidianProtocolHandler(action, f) { log.protocols[action] = f; }
     registerDomEvent(el, t, f) { el.addEventListener(t, f); } addRibbonIcon() {} addCommand(c) { log.commands.push(c); } register(f) { log.cleanups.push(f); } registerEvent() {} addSettingTab(t) { log.tab = t; } },
